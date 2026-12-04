@@ -90,7 +90,7 @@ function Preview({ s, from, id }: { s: QcStagePlanStage; from: string; id: strin
       {desc}
       {s.steps.map((st) => (
         <div className="cs-step" key={st.id}>
-          <div className="cs-pv-head">Step {st.order}{st.title ? ` · ${st.title}` : ""}</div>
+          <div className="cs-pv-head">Step {st.order}{st.title ? ` · ${st.title}` : ""}{st.repeats ? " · a table of rows" : ""}</div>
           {st.instructions && <p className="cs-desc">{st.instructions}</p>}
           {st.checkpoints.length ? (
             <div className="cs-table-wrap">
@@ -100,7 +100,7 @@ function Preview({ s, from, id }: { s: QcStagePlanStage; from: string; id: strin
                   {st.checkpoints.map((cp) => (
                     <tr key={cp.id}>
                       <td>{cp.label}{!cp.required && <span className="cs-pv-note"> (optional)</span>}</td>
-                      <td>{cp.kind_name || cp.kind_label}{cp.unit ? `, ${cp.unit}` : ""}</td>
+                      <td>{cp.kind_name || cp.kind_label}{cp.unit ? `, ${cp.unit}` : ""}{cp.formula ? ` = ${cp.formula}` : ""}</td>
                       <td>{cp.limit_text || "—"}</td>
                     </tr>
                   ))}

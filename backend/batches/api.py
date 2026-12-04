@@ -4,6 +4,7 @@ Batch endpoints: the list, one batch with everything that hangs off it
 store, and the numbering rule.
 """
 import json
+from decimal import Decimal
 
 from django.db.models import Count, Max
 from django.http import Http404
@@ -30,9 +31,9 @@ from reports.list_export import Col, ListExport
 from . import services, stages
 from .models import (
     Batch, BatchCheckpointEntry, BatchDocument, BatchNumberRule, CheckpointKind, CheckpointPreset,
-    DispositionDecision, DocumentType, QcStagePlan, StageKind,
+    DispositionDecision, DocumentType, QcCheckpoint, QcStagePlan, RecordTable, StageKind,
 )
-from .records import clean_kind, fields_of, shown
+from .records import clean_kind, clean_steps, fields_of, flag_label, shown
 from .numbering import build_id, clean_rule
 from .services import BatchError
 from .stages import StageError
@@ -198,10 +199,18 @@ def _template(stage) -> dict:
     """A recorded stage's steps, check points and sign-off columns, as the editor and the batch show them."""
     return {
         "steps": [
-            {"id": st.id, "order": st.order, "title": st.title, "instructions": st.instructions, "checkpoints": [
+            {"id": st.id, "order": st.order, "title": st.title, "instructions": st.instructions,
+             # A table: its check points are its columns, and a row is written each time.
+             "repeats": st.repeats, "min_rows": st.min_rows, "max_rows": st.max_rows,
+             "row_signoffs": [
+                 {"id": rs.id, "order": rs.order, "title": rs.title, "holder": rs.holder, "role_id": rs.role_id,
+                  "role": rs.role.name}
+                 for rs in st.row_signoffs.all()
+             ] if st.repeats else [],
+             "checkpoints": [
                 {"id": cp.id, "order": cp.order, "label": cp.label, "kind": cp.kind, "kind_label": cp.get_kind_display(),
                  "unit": cp.unit, "decimals": cp.decimals, "required": cp.required, "limit_text": cp.limit_text(),
-                 "choices": cp.choices, "kind_name": cp.kind_name,
+                 "choices": cp.choices, "kind_name": cp.kind_name, "code": cp.code, "formula": cp.formula,
                  "min_value": None if cp.min_value is None else format(cp.min_value.normalize(), "f"),
                  "max_value": None if cp.max_value is None else format(cp.max_value.normalize(), "f")}
                 for cp in st.checkpoints.all()
@@ -232,7 +241,7 @@ def spec_summary(spec) -> dict | None:
 def plan_payload(plan: QcStagePlan | None) -> dict | None:
     if plan is None:
         return None
-    rows = list(plan.stages.order_by("order").prefetch_related("steps__checkpoints", "signoffs__role"))
+    rows = list(plan.stages.order_by("order").prefetch_related(*stages.TEMPLATE))
     own = _own_tests(plan.product, [stages.tests_key(s) for s in rows if s.kind == StageKind.TESTED])
     return {
         "id": plan.id, "version": plan.version, "reason": plan.reason,
@@ -291,8 +300,41 @@ def _signed_columns(batch: Batch, row: dict, user, columns: list[dict], step_row
 
 
 def _flagged(pairs) -> list[dict]:
-    return [{"label": cp.label, "shown": shown(cp, fields_of(e)), "limit": cp.limit_text(), "reason": e.reason}
+    return [{"label": flag_label(cp, e), "shown": shown(cp, fields_of(e)), "limit": cp.limit_text(),
+             "reason": e.reason, "row": e.row}
             for cp, e in pairs]
+
+
+def _row_columns(batch: Batch, row: dict, user, step_row: dict, table_row: dict) -> list[dict]:
+    """The sign-offs of one row of a table, with their signatures, and why each cannot be signed yet."""
+    cols = table_row["columns"]
+    last = cols[-1]["signoff"].pk if cols else None
+    return [{
+        "id": c["signoff"].id, "order": c["signoff"].order, "title": c["signoff"].title,
+        "holder": c["signoff"].holder, "role_id": c["signoff"].role_id, "role": c["signoff"].role.name,
+        "signature": None if c["signature"] is None else {
+            "by": person(c["signature"].signed_by), "at": c["signature"].signed_at,
+            "comment": c["signature"].comment, "acknowledged": c["signature"].acknowledged,
+        },
+        "blocked": "" if c["signature"] is not None else stages.row_sign_blocker(
+            batch, row, step_row, table_row, c["signoff"], user),
+        "acknowledges": c["signoff"].pk == last,
+    } for c in cols]
+
+
+def _table_rows(batch: Batch, row: dict, user, step_row: dict) -> list[dict]:
+    """Every row written on a table: each value with its history, and the row's sign-offs."""
+    return [{
+        "n": r["n"],
+        "cells": {str(p["checkpoint"].pk): {
+            "entry": _entry(p["checkpoint"], p["entry"]),
+            "history": [_entry(p["checkpoint"], e) for e in reversed(p["history"])],
+        } for p in r["points"]},
+        "signoffs": _row_columns(batch, row, user, step_row, r),
+        "locked": r["locked"],
+        "missing": [m.label for m in r["missing"]],
+        "out_of_limit": _flagged(r["out_of_limit"]),
+    } for r in step_row["rows"]]
 
 
 def _record_payload(batch: Batch, row: dict, user) -> dict:
@@ -307,9 +349,17 @@ def _record_payload(batch: Batch, row: dict, user) -> dict:
         step_row = by_step[st["id"]]
         points = {p["checkpoint"].pk: p for p in step_row["points"]}
         for cp in st["checkpoints"]:
-            point = points[cp["id"]]
-            cp["entry"] = _entry(point["checkpoint"], point["entry"])
-            cp["history"] = [_entry(point["checkpoint"], e) for e in reversed(point["history"])]
+            point = points.get(cp["id"])
+            cp["entry"] = _entry(point["checkpoint"], point["entry"]) if point else None
+            cp["history"] = [_entry(point["checkpoint"], e) for e in reversed(point["history"])] if point else []
+        if st["repeats"]:
+            st["rows"] = _table_rows(batch, row, user, step_row)
+            st["unsigned_rows"] = step_row["unsigned_rows"]
+            top = len(step_row["rows"])
+            st["can_add_row"] = not step_row["locked"] and (st["max_rows"] is None or top < st["max_rows"]) \
+                and top < stages.MAX_ROWS_EVER
+        else:
+            st["rows"], st["unsigned_rows"], st["can_add_row"] = [], [], False
         st["signoffs"] = _signed_columns(batch, row, user, step_row["columns"], step_row) if sheet["per_step"] else []
         st["locked"] = step_row["locked"]
         st["missing"] = [cp.label for cp in step_row["missing"]]
@@ -592,7 +642,8 @@ def add_stage(request, pk):
 def _entries_sent(request):
     """
     The values sent for a stage. Plain values come as JSON. With photos or files they come as a
-    form: the values as JSON text in `entries`, and each file beside them as file_<check point id>.
+    form: the values as JSON text in `entries`, and each file beside them as file_<check point id>,
+    or file_<check point id>_<row> on a row of a table.
     """
     entries = request.data.get("entries")
     if isinstance(entries, str):
@@ -604,7 +655,9 @@ def _entries_sent(request):
         for item in entries:
             if isinstance(item, dict):
                 item.pop("file", None)  # a file is only ever what was uploaded, never something typed in
-                upload = request.FILES.get(f"file_{item.get('checkpoint_id')}")
+                row = item.get("row")
+                upload = request.FILES.get(f"file_{item.get('checkpoint_id')}"
+                                           + (f"_{row}" if row not in (None, "") else ""))
                 if upload is not None:
                     item["file"] = upload
     return entries
@@ -638,6 +691,19 @@ def stage_sign(request, pk, stage_id):
         stages.sign_stage(batch, stage_id, request.data.get("signoff_id"), request.user,
                           request.data.get("password", ""), request.data.get("comment", ""),
                           request.data.get("acknowledge") is True, step_id=request.data.get("step_id"))
+    except StageError as e:
+        return _bad(str(e))
+    return _detail(request, _visible(request, batch.pk))
+
+
+@api_view(["POST"])
+def stage_row_sign(request, pk, stage_id):
+    """One sign-off of one row of a table on a recorded stage, signed with a password."""
+    batch = _visible(request, pk)
+    try:
+        stages.sign_row(batch, stage_id, request.data.get("step_id"), request.data.get("row"),
+                        request.data.get("signoff_id"), request.user, request.data.get("password", ""),
+                        request.data.get("comment", ""), request.data.get("acknowledge") is True)
     except StageError as e:
         return _bad(str(e))
     return _detail(request, _visible(request, batch.pk))
@@ -690,6 +756,9 @@ def _clean_preset(data) -> dict:
         raise StageError("Keep the name to 60 characters.")
     if name.lower() in {k.label.lower() for k in CheckpointKind}:
         raise StageError(f"“{name}” is already a built-in kind.")
+    if data.get("kind") == CheckpointKind.CALCULATED:
+        # A formula belongs to the stage whose values it uses, so it is set there, not as a kind.
+        raise StageError("A calculated value is set on the stage, with its formula; it cannot be one of the lab's kinds.")
     return {"name": name, **clean_kind(data, f"“{name}”")}
 
 
@@ -737,6 +806,124 @@ def checkpoint_preset_detail(request, pk):
     return Response(after)
 
 
+# --- the lab's tables of rows, set up once and added to any product's stages -------------------------
+
+def _decimal_text(v):
+    return None if v is None else format(v.normalize(), "f")
+
+
+def _clean_table(data) -> dict:
+    """A table for the library, checked as a stage's table step is: its columns, formulas, rows and sign-offs."""
+    name = str(data.get("name") or "").strip()
+    if not name:
+        raise StageError("Give the table a name, such as In-process checks (compression).")
+    if len(name) > 200:
+        raise StageError("Keep the table's name to 200 characters.")
+    description = str(data.get("description") or "").strip()
+    if len(description) > 500:
+        raise StageError("Keep the description to 500 characters.")
+    step = clean_steps(f"the table “{name}”", [{
+        "title": name, "instructions": data.get("instructions"), "repeats": True,
+        "min_rows": data.get("min_rows"), "max_rows": data.get("max_rows"),
+        "row_signoffs": data.get("row_signoffs") or [], "checkpoints": data.get("columns") or [],
+    }])[0]
+    return {
+        "name": name, "description": description, "instructions": step["instructions"],
+        "min_rows": step["min_rows"], "max_rows": step["max_rows"], "row_signoffs": step["row_signoffs"],
+        "columns": [{**cp, "min_value": _decimal_text(cp["min_value"]), "max_value": _decimal_text(cp["max_value"])}
+                    for cp in step["checkpoints"]],
+    }
+
+
+def _column_limit(cp: dict) -> str:
+    """“495.0 – 505.0 mg”: a column's limit, written as the record writes it."""
+    return QcCheckpoint(
+        kind=cp["kind"], unit=cp.get("unit", ""), decimals=cp.get("decimals", 2), choices=cp.get("choices") or [],
+        min_value=None if cp.get("min_value") is None else Decimal(cp["min_value"]),
+        max_value=None if cp.get("max_value") is None else Decimal(cp["max_value"]),
+    ).limit_text()
+
+
+def table_payload(table: RecordTable, roles: dict[int, str]) -> dict:
+    return {
+        "id": table.id, "name": table.name, "description": table.description, "instructions": table.instructions,
+        "min_rows": table.min_rows, "max_rows": table.max_rows, "is_active": table.is_active,
+        "row_signoffs": [{**s, "role": roles.get(s["role_id"], "")} for s in table.row_signoffs],
+        "columns": [{**cp, "limit_text": _column_limit(cp)} for cp in table.columns],
+        "created_by": table.created_by.display_name(), "updated_at": table.updated_at,
+    }
+
+
+def _role_names() -> dict[int, str]:
+    return dict(Role.objects.values_list("id", "name"))
+
+
+def offered_tables() -> list[dict]:
+    """The tables a stage can be given now: every one not retired."""
+    roles = _role_names()
+    return [table_payload(x, roles) for x in RecordTable.objects.filter(is_active=True).select_related("created_by")]
+
+
+@api_view(["GET", "POST"])
+@permission_classes([RequiresPermission.of("product.manage")])
+def record_tables(request):
+    """The lab's tables of rows: listed (retired ones too with ?all=1), and a new one added."""
+    if request.method == "GET":
+        qs = RecordTable.objects.select_related("created_by")
+        if not request.query_params.get("all"):
+            qs = qs.filter(is_active=True)
+        roles = _role_names()
+        return Response({
+            "tables": [table_payload(x, roles) for x in qs],
+            # What the table editor offers: who can sign a row, and the lab's own kinds of value.
+            "roles": [{"id": r.id, "name": r.name} for r in Role.objects.filter(is_active=True).order_by("name")],
+            "checkpoint_presets": [preset_payload(k) for k in CheckpointPreset.objects.filter(is_active=True)],
+        })
+    try:
+        fields = _clean_table(request.data)
+    except StageError as e:
+        return _bad(str(e))
+    if RecordTable.objects.filter(name__iexact=fields["name"]).exists():
+        return _bad(f"There is already a table called “{fields['name']}”. Give this one another name.")
+    table = RecordTable.objects.create(created_by=request.user, **fields)
+    record(request.user, "RECORD_TABLE_CREATED", "record table", table.name, columns=len(table.columns),
+           column_names=[c["label"] for c in table.columns],
+           **({"formulas": [f"{c['label']} = {c['formula']}" for c in table.columns if c["formula"]]}
+              if any(c["formula"] for c in table.columns) else {}),
+           **({"row_signoffs": [s["title"] for s in table.row_signoffs]} if table.row_signoffs else {}))
+    return Response(table_payload(table, _role_names()), status=status.HTTP_201_CREATED)
+
+
+@api_view(["PATCH"])
+@permission_classes([RequiresPermission.of("product.manage")])
+def record_table_detail(request, pk):
+    """Change one of the lab's tables, or retire it. Stages already saved keep their copy."""
+    table = get_object_or_404(RecordTable.objects.select_related("created_by"), pk=pk)
+    roles = _role_names()
+    before = table_payload(table, roles)
+    if set(request.data) - {"is_active"}:
+        try:
+            fields = _clean_table({**before, **request.data})
+        except StageError as e:
+            return _bad(str(e))
+        if RecordTable.objects.filter(name__iexact=fields["name"]).exclude(pk=table.pk).exists():
+            return _bad(f"There is already a table called “{fields['name']}”.")
+        for k, v in fields.items():
+            setattr(table, k, v)
+    if "is_active" in request.data:
+        table.is_active = bool(request.data.get("is_active"))
+    table.save()
+    after = table_payload(table, roles)
+    changed = [k for k in ("name", "description", "instructions", "min_rows", "max_rows", "columns",
+                           "row_signoffs", "is_active") if after[k] != before[k]]
+    if changed:
+        record(request.user, "RECORD_TABLE_CHANGED", "record table", table.name,
+               changed=[{"is_active": "retired" if not table.is_active else "offered again"}.get(k, k.replace("_", " "))
+                        for k in changed],
+               **({"was_named": before["name"]} if "name" in changed else {}))
+    return Response(after)
+
+
 @api_view(["GET"])
 @permission_classes([RequiresPermission.of("product.manage")])
 def checkpoint_kinds_in_use(request):
@@ -755,6 +942,7 @@ def checkpoint_kinds_in_use(request):
             latest[product_id] = (pk, version)
     points = (
         QcCheckpoint.objects.filter(step__stage__plan_id__in=[pk for pk, _ in latest.values()])
+        .exclude(kind=CheckpointKind.CALCULATED)  # a formula belongs to its stage; it is never one of the lab's kinds
         .select_related("step__stage__plan__product")
         .order_by("step__stage__plan__product__name", "step__stage__order", "step__order", "order")
     )
@@ -803,6 +991,8 @@ def _product_stages(request, product) -> Response:
         "checkpoint_kinds": [{"value": k.value, "label": k.label} for k in CheckpointKind],
         # The lab's own kinds of value, offered beside the built-in ones.
         "checkpoint_presets": [preset_payload(k) for k in CheckpointPreset.objects.filter(is_active=True)],
+        # The lab's tables of rows, which a stage can be given with one click.
+        "record_tables": offered_tables() if has_perm(request.user, "product.manage") else [],
         # The product's own specification, shown with the stages that use it.
         "product_spec": spec_summary(product.current_specification()),
         "can_spec": has_perm(request.user, "spec.manage") or has_perm(request.user, "spec.approve"),

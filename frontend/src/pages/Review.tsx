@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiGet, apiPost } from "../api";
+import BatchRecordPanel from "../components/BatchRecordPanel";
 import BottleProgress from "../components/BottleProgress";
 import CommentModal from "../components/CommentModal";
 import HoldBar from "../components/execution/HoldBar";
@@ -10,11 +11,13 @@ import FailureHistory from "../components/FailureHistory";
 import JourneyStepCard from "../components/JourneyStepCard";
 import { Message, TableSkeleton } from "../components/Feedback";
 import ResultGauges from "../components/ResultGauges";
+import ResultsReviewCard from "../components/ResultsReviewCard";
 import SampleHero from "../components/SampleHero";
 import CertificatePeek from "../components/CertificatePeek";
 import SignatureGrid from "../components/SignatureGrid";
 import { SignOrbs } from "../components/SignatureChainCard";
 import SignModal from "../components/SignModal";
+import StageAnswers from "../components/StageAnswers";
 import Stepper, { journeySteps } from "../components/Stepper";
 import { useToast } from "../components/Toast";
 import type { Certificate, Execution, SampleDetail } from "../types";
@@ -161,7 +164,7 @@ export default function Review() {
 
       {execError && (
         <Message kind="error">
-          Could not load this stage's checks: {execError} Do not sign until they load.
+          Could not load this review level's checks: {execError} Do not sign until they load.
         </Message>
       )}
       {exec && <HoldBar sampleId={sample.id} exec={exec} onChange={onExec} variant="banner" />}
@@ -209,6 +212,13 @@ export default function Review() {
         </section>
       </div>
 
+      {/* What each review stage made of every result, what each stage answered, and the batch behind it. */}
+      <div id="each-result">
+        {exec?.results_review && <ResultsReviewCard sampleId={sample.id} review={exec.results_review} onChange={onExec} />}
+      </div>
+      {exec && <StageAnswers exec={exec} />}
+      {sample.batch_id && <BatchRecordPanel batchId={sample.batch_id} sampleId={sample.id} />}
+
       <JourneyStepCard
         ref={detailRef}
         steps={steps}
@@ -242,7 +252,7 @@ export default function Review() {
               <br />
               {signBlocked.length > 0
                 ? `Not yet: ${signBlocked[0].message}${signBlocked.length > 1 ? ` (+${signBlocked.length - 1} more above)` : ""}`
-                : `Your password is your signature. ${isFinal ? "Yours is the last signature — it releases the certificate." : `Next: ${next?.holder ?? "the next stage"}.`}`}{" "}
+                : `Your password is your signature. ${isFinal ? "Yours is the last signature — it releases the certificate." : `Next: ${next?.holder ?? "the next review level"}.`}`}{" "}
               {signBlocked.length === 0 && (
                 <span className="mono">sha256 {cert.content_hash.slice(0, 8)}…{cert.content_hash.slice(-8)}</span>
               )}
@@ -268,7 +278,7 @@ export default function Review() {
           description={
             isFinal
               ? "Your signature releases this certificate for printing."
-              : `You confirm this stage of review (“${stage.name}”) is complete.`
+              : `You confirm this review level (“${stage.name}”) is complete.`
           }
           onConfirm={doSign}
           onClose={() => setModal(null)}

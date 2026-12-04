@@ -148,7 +148,7 @@ export default function StepPanel({
           {step.can.take && (
             <button className="primary small" disabled={busy}
               onClick={() => void run(`/api/samples/${sampleId}/assignments/`, { mode: "take", step: step.key }, `You now hold “${step.name}”`)}>
-              Take this stage
+              Take this review
             </button>
           )}
           {step.can.hand_over && <button className="ghost small" onClick={() => setModal("handover")}>Hand over…</button>}

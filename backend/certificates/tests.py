@@ -589,7 +589,7 @@ class DynamicWorkflowTests(WorkflowTestBase):
         # The approver's screen claims stage 2, but the certificate is at stage 1.
         r = self.sign(cert, self.checker, stage=2)
         self.assertEqual(r.status_code, 400)
-        self.assertIn("no longer waiting at that stage", r.data["detail"])
+        self.assertIn("no longer waiting at that review level", r.data["detail"])
         self.assertEqual(cert.signatures.count(), 1)
 
     def test_editing_a_workflow_never_reroutes_a_sample_already_registered(self):

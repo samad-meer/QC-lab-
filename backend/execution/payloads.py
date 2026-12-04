@@ -13,6 +13,7 @@ from .models import (
     Attachment,
     ChecklistItem,
     ChecklistResponse,
+    ResultReview,
     RetestRequest,
     StepComment,
 )
@@ -311,12 +312,56 @@ def step_payload(sample, step: rules.Step, user, attempt: int) -> dict:
     }
 
 
+def results_review_payload(sample, user, attempt: int, steps) -> dict | None:
+    """
+    Each result of the certificate as every review stage has marked it: checked, or queried with a
+    remark, with who and when, and every mark a later one replaced. After a send-back it is the version
+    sent back, so the analyst reads the queries. None until the analyst has signed.
+    """
+    from certificates.models import CertStatus
+
+    cert = rules.certificate_of(sample, attempt) or sample.certificates.order_by("-version").first()
+    lines = rules.result_lines(cert)
+    if not lines:
+        return None
+    review = [s for s in steps if s.stage is not None]
+    current = rules.current_step_key(sample)
+    step = next((s for s in review if s.key == current), None)
+    may_mark = (
+        step is not None and cert.version == attempt and cert.status == CertStatus.IN_REVIEW
+        and not rules.work_blockers(sample, step, user)
+    )
+    marks = ResultReview.objects.filter(certificate=cert).select_related("marked_by", "replaced_by")
+    return {
+        "certificate_version": cert.version,
+        "sent_back": cert.status == CertStatus.SUPERSEDED,
+        "lines": [
+            {"line": i, "name": t.get("name", ""), "method": t.get("method", ""), "unit": t.get("unit", ""),
+             "limit_text": t.get("limit_text", ""), "value": t.get("value", ""), "outcome": t.get("outcome", "")}
+            for i, t in enumerate(lines)
+        ],
+        "stages": [
+            {"key": s.key, "name": s.name, "title": s.stage.full_title, "check_each_result": s.stage.check_each_result}
+            for s in review
+        ],
+        "marks": [
+            {"id": m.id, "stage": m.stage, "line": m.line, "mark": m.mark, "label": m.get_mark_display(),
+             "remark": m.remark, "by": person(m.marked_by), "at": m.marked_at, "current": m.replaced_at is None,
+             "replaced_by": person(m.replaced_by), "replaced_at": m.replaced_at, "change_reason": m.change_reason}
+            for m in marks
+        ],
+        # The stage this person may mark now, if any: the one the sample waits at, when they could sign it.
+        "can_mark": step.key if may_mark else None,
+    }
+
+
 def execution_payload(sample, user) -> dict:
     attempt = rules.attempt_of(sample)
     hold = rules.active_hold(sample)
     retests = RetestRequest.objects.filter(sample=sample).select_related(
         "test_definition", "failed_result__entered_by", "requested_by", "decided_by", "retest_result"
     )
+    journey = rules.steps(sample)
     return {
         "sample_id": sample.id,
         "attempt": attempt,
@@ -328,7 +373,8 @@ def execution_payload(sample, user) -> dict:
         "can_cancel": has_perm(user, "sample.cancel") and sample.status in UNSIGNED,
         "can_authorize_retests": has_perm(user, "result.retest.authorize"),
         "can_comment": has_perm(user, "sample.comment"),
-        "steps": [step_payload(sample, step, user, rules.attempt_for(sample, step)) for step in rules.steps(sample)],
+        "steps": [step_payload(sample, step, user, rules.attempt_for(sample, step)) for step in journey],
+        "results_review": results_review_payload(sample, user, attempt, journey),
         "general_comments": threads(sample, ""),
         "retests": [retest_payload(r) for r in retests],
         "file_types": sorted(ALLOWED),

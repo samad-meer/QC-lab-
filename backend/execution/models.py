@@ -469,3 +469,54 @@ class ReceiptCompletion(models.Model):
 
     def delete(self, *args, **kwargs):
         raise PermissionError("Receipt records are never deleted.")
+
+
+class ResultMark(models.TextChoices):
+    CHECKED = "CHECKED", "Checked"
+    QUERY = "QUERY", "Queried"
+
+
+class ResultReview(models.Model):
+    """
+    One review stage's mark on one result of the certificate it reviews: checked, or queried with a
+    remark. A stage can be set to need every result checked before it is signed, and a result still
+    queried at a stage stops that stage's signature. Changing a mark adds a row and marks the old one
+    replaced, with who, when and why, as a checklist answer is.
+    """
+
+    sample = models.ForeignKey("lims.Sample", on_delete=models.PROTECT, related_name="result_reviews")
+    certificate = models.ForeignKey("certificates.Certificate", on_delete=models.PROTECT, related_name="result_reviews")
+    stage = models.CharField(max_length=30)  # the review stage's code, which is its step key
+    line = models.PositiveSmallIntegerField()  # the result's place among the certificate's tests, from 0
+    test_name = models.CharField(max_length=200)  # as the frozen certificate names it
+    mark = models.CharField(max_length=10, choices=ResultMark.choices)
+    remark = models.CharField(max_length=500, blank=True)
+    marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    marked_at = models.DateTimeField(auto_now_add=True)
+
+    replaced_at = models.DateTimeField(null=True, blank=True)
+    replaced_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
+    change_reason = models.CharField(max_length=500, blank=True)
+
+    REPLACE_FIELDS = {"replaced_at", "replaced_by", "change_reason"}
+
+    class Meta:
+        ordering = ["marked_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["certificate", "stage", "line"], condition=Q(replaced_at__isnull=True),
+                name="uniq_current_result_review",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            old = ResultReview.objects.get(pk=self.pk)
+            if old.replaced_at is not None or _changed(self, ResultReview) - self.REPLACE_FIELDS:
+                raise PermissionError("A result's review mark is never edited — mark it again instead.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError("Review marks are never deleted.")

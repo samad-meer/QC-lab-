@@ -169,6 +169,7 @@ export default function Samples() {
   // The samples being assigned, fixed when the dialog opens.
   const [assigning, setAssigning] = useState<number[] | null>(null);
   const assigns = can("sample.assign");
+  const receives = can("sample.register");
 
   useEffect(() => {
     apiGet<Summary>(`/api/summary/?${range.search}`).then(setSummary).catch(() => undefined);
@@ -208,6 +209,7 @@ export default function Samples() {
           <p className="sub">The whole pipeline, newest first. Select a sample to open it.</p>
         </div>
         <div className="page-head-aside">
+          {receives && <Link to="/frontdesk" className="btn-link sp-receive"><LineIcon name="inbox" size={15} /> Receive a sample</Link>}
           {assigns && <Link to="/assign" className="btn-link"><LineIcon name="people" size={15} /> Assign work</Link>}
           <div className="seg" role="group" aria-label="View">
             <button type="button" className={view === "list" ? "on" : ""} aria-pressed={view === "list"} onClick={() => choose("list")}>

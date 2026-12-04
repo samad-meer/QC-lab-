@@ -6,6 +6,7 @@ urlpatterns = [
     path("tasks/", api.tasks),
     path("samples/<int:pk>/execution/", api.execution),
     path("samples/<int:pk>/checklist/", api.checklist_answer),
+    path("samples/<int:pk>/result-reviews/", api.result_review),
     path("samples/<int:pk>/attachments/", api.upload),
     path("samples/<int:pk>/comments/", api.comment),
     path("samples/<int:pk>/candidates/", api.candidates),

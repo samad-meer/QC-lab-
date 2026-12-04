@@ -47,7 +47,7 @@ COPY_OPENS_WITHIN = timedelta(hours=24)
 
 
 STALE = (
-    "Someone else has already acted on this certificate — it is no longer waiting at that stage. "
+    "Someone else has already acted on this certificate — it is no longer waiting at that review level. "
     "Reload and review again."
 )
 
@@ -331,7 +331,7 @@ def sign_as_analyst(sample: Sample, user, password: str) -> Certificate:
 
         first = sample.workflow_version.stages.select_related("role").first()
         if first is None:
-            raise SignError("This sample's review workflow has no stages. Ask an administrator to fix it.")
+            raise SignError("This sample's review workflow has no review levels. Ask an administrator to fix it.")
 
         cert = Certificate.objects.create(
             sample=sample,

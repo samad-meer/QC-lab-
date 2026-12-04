@@ -15,7 +15,7 @@ export default function Queue() {
       <div className="page-head">
         <h1>Awaiting my signature</h1>
         <p className="sub">
-          Certificates waiting at a review stage your role signs. Each result is shown next to its
+          Certificates waiting at a review level your role signs. Each result is shown next to its
           allowed limit — sign, or send it back to the analyst with a comment.
         </p>
       </div>

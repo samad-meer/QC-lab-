@@ -249,6 +249,7 @@ class DashboardTests(ReportTestBase):
         self.assertEqual(self.report(path.rsplit("/", 1)[1], query)["count"], 2)
 
     def test_a_period_with_no_activity_still_shows_every_day(self):
+        self.grant(self.approver, "dashboard.trends")
         self.login(self.approver)
         flow = self.client.get("/api/reports/dashboard/?period=week").data["charts"]["flow"]
         self.assertEqual(flow["unit"], "day")

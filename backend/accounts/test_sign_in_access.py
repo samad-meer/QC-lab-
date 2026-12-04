@@ -135,6 +135,14 @@ class DemoListTests(AccessBase):
         self.allow(self.checker, False)
         self.assertEqual(self.listed(), ["frontdesk"])
 
+    @override_settings(DEBUG=True)
+    def test_it_follows_the_work_from_set_up_to_approval_each_with_a_line_on_what_it_does(self):
+        User.objects.create_user("labhead", password=PW, role=self.analyst_role)
+        User.objects.create_user("sysadmin", password=PW, role=self.analyst_role)
+        self.assertEqual(self.listed(), ["sysadmin", "frontdesk", "checker", "labhead"])
+        for d in self.client.get("/api/auth/config/").data["demo_logins"]:
+            self.assertTrue(d["about"], d["username"])
+
     def test_a_real_installation_lists_nobody_and_no_password(self):
         data = self.client.get("/api/auth/config/").data
         self.assertEqual(data["demo_logins"], [])

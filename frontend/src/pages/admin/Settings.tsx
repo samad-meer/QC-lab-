@@ -389,7 +389,7 @@ export default function Settings() {
 
       <Message kind="info">
         What each signature is called — “Checked by (AM / DM)”, “Approved by (QCM / HOD)” — belongs
-        to its review stage. Set the stages, their titles and who signs them on the{" "}
+        to its review level. Set the review levels, their titles and who signs them on the{" "}
         <Link to="/admin/workflows">Workflows</Link> screen.
       </Message>
 

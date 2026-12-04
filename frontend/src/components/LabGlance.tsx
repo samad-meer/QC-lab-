@@ -112,8 +112,9 @@ export default function LabGlance({ data, period, busy = false, refreshing = fal
   const tabs: { key: TabKey; label: string; attention: number; what: string }[] = [
     { key: "scorecard", label: "Scorecard", attention: 0, what: "" },
     { key: "pies", label: "Pie charts", attention: 0, what: "" },
-    { key: "trends", label: "Trends", attention: 0, what: "" },
-    { key: "workload", label: "Workload", attention: ins.outlook.overdue.value, what: "samples are overdue" },
+    // Trends, Workload and Equipment come only to whom the administrator gives them: the server sends no figures otherwise.
+    ...(c.flow ? [{ key: "trends" as TabKey, label: "Trends", attention: 0, what: "" }] : []),
+    ...(ins.outlook ? [{ key: "workload" as TabKey, label: "Workload", attention: ins.outlook.overdue.value, what: "samples are overdue" }] : []),
     { key: "quality", label: "Quality", attention: openCases, what: "investigations are open" },
     ...(hasEquipment ? [{ key: "equipment" as TabKey, label: "Equipment", attention: equipmentLate, what: "are past their date" }] : []),
   ];
@@ -240,9 +241,11 @@ export default function LabGlance({ data, period, busy = false, refreshing = fal
                 <Card title="Results by product" hint="passed and failed, with the share that passed">
                   <ResultsByProduct rows={card.products} />
                 </Card>
-                <Card title={`Samples received per ${c.flow.unit}`} hint={data.label.toLowerCase()}>
-                  <Intake flow={c.flow} />
-                </Card>
+                {c.flow && (
+                  <Card title={`Samples received per ${c.flow.unit}`} hint={data.label.toLowerCase()}>
+                    <Intake flow={c.flow} />
+                  </Card>
+                )}
               </>
             )}
 
@@ -252,7 +255,7 @@ export default function LabGlance({ data, period, busy = false, refreshing = fal
               </Card>
             ))}
 
-            {tab === "trends" && (
+            {tab === "trends" && c.flow && c.outcomes && (
               <>
                 <Card size="half" title="Samples received and completed" hint={`per ${c.flow.unit}`}>
                   <TimelineChart data={c.flow} emptyText="No samples were received or completed in this period." />
@@ -284,7 +287,7 @@ export default function LabGlance({ data, period, busy = false, refreshing = fal
               </>
             )}
 
-            {tab === "workload" && (
+            {tab === "workload" && ins.outlook && ins.ageing && ins.turnaround && (
               <>
                 <Card size="full" title="Due over the next two weeks" hint="open samples, by the day they are due: click a day to open them">
                   <DueOutlook outlook={ins.outlook} />

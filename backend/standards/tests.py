@@ -7,7 +7,7 @@ from django.template.loader import render_to_string
 from accounts.models import LabConfig, Role, RolePermissionGrant, User
 from audit.models import AuditEvent
 from certificates.tests import PW, WorkflowTestBase
-from lims.models import LimitType, Product, SpecStatus, TestDefinition
+from lims.models import LimitType, Product, SpecStatus, TestDefinition, Workflow
 from .models import CertificateTemplate, TestTemplate
 
 ASSAY = {"name": "Assay", "method": "HPLC", "unit": "%", "limit_type": "NUMERIC_RANGE", "min_value": "95",
@@ -248,6 +248,47 @@ class CertificateTemplateTests(StandardsTestBase):
         html = self.printed(cert)
         self.assertIn("Certificate of Analysis", html)
         self.assertIn(">Method<", html)
+        self.assertNotIn("SPECIMEN", html)
+        self.assertIn("Integrity hash", html)
+
+    def preview(self, **layout):
+        return self.client.post("/api/certificate-templates/preview/", layout, format="json")
+
+    def test_a_preview_shows_the_layout_on_the_form_marked_specimen_and_saves_nothing(self):
+        self.login(self.admin)
+        templates, events = CertificateTemplate.objects.count(), AuditEvent.objects.count()
+        r = self.preview(name="Not saved", title="Export Certificate", header_note="For export",
+                         footer_note="Valid for shipment only", show_method=False, show_storage_condition=False)
+        self.assertEqual(r.status_code, 200, r.content)
+        html = r.data["html"]
+        for words in ("Export Certificate", "For export", "Valid for shipment only", "SPECIMEN", "Analysed by"):
+            self.assertIn(words, html)
+        for stage in Workflow.default().current_version().stages.all():
+            self.assertIn(stage.signature_title, html)
+        self.assertNotIn(">Method<", html)
+        self.assertNotIn("Storage condition", html)
+        self.assertNotIn("Integrity hash", html)
+        self.assertEqual((CertificateTemplate.objects.count(), AuditEvent.objects.count()), (templates, events))
+
+    def test_a_preview_refuses_what_saving_would(self):
+        self.login(self.admin)
+        self.assertEqual(self.preview(title="").status_code, 400)
+
+    def test_previewing_needs_the_permission(self):
+        self.login(self.analyst)
+        self.assertEqual(self.preview(title="X").status_code, 403)
+
+    def test_the_list_shows_the_letterhead_every_template_prints_under_and_who_may_change_it(self):
+        cfg = LabConfig.get()
+        cfg.company_name, cfg.address = "Example Pharma", "Plot 1, Example Estate"
+        cfg.save()
+        self.login(self.admin)
+        data = self.client.get("/api/certificate-templates/").data
+        self.assertEqual((data["letterhead"]["company_name"], data["letterhead"]["address"]),
+                         ("Example Pharma", "Plot 1, Example Estate"))
+        self.assertTrue(data["can_edit_letterhead"])
+        self.login(self.analyst)
+        self.assertFalse(self.client.get("/api/certificate-templates/").data["can_edit_letterhead"])
 
     def test_a_product_can_use_its_own_layout(self):
         template = self.template(title="Export Certificate", header_note="For export", show_method=False,

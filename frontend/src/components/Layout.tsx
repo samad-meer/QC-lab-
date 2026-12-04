@@ -176,13 +176,15 @@ export default function Layout({ children }: { children: ReactNode }) {
       icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
     can("product.manage") && { group: "setup", to: "/admin/checkpoint-kinds", label: "Check point kinds", hint: "Values a batch record can ask for",
       icon: "M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2" },
+    can("product.manage") && { group: "setup", to: "/admin/record-tables", label: "Batch record tables", hint: "Tables of rows any product can use",
+      icon: "M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" },
     can("template.manage") && { group: "setup", to: "/admin/certificate-templates", label: "Certificate templates", hint: "Title, footer, optional details",
       icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" },
     can("notification.manage") && { group: "setup", to: "/admin/notification-rules", label: "Notification rules", hint: "Which alerts go out, and to whom",
       icon: "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4" },
     can("investigation.approve") && { group: "quality", to: "/admin/quality-rules", label: "Quality rules", hint: "What must happen after a failure",
       icon: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM12 8v5M12 16h.01" },
-    can("workflow.manage") && { group: "setup", to: "/admin/workflows", label: "Workflows", hint: "Review stages per product",
+    can("workflow.manage") && { group: "setup", to: "/admin/workflows", label: "Workflows", hint: "Review levels per product",
       icon: "M5 6h4v4H5zM15 14h4v4h-4zM9 8h3a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2" },
     can("audit.view") && { group: "quality", to: "/admin/analytics", label: "Analytics", hint: "Throughput, quality, workload",
       icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
@@ -209,7 +211,6 @@ export default function Layout({ children }: { children: ReactNode }) {
             My tasks
             {tasks > 0 && <span className="nav-count">{tasks}</span>}
           </NavLink>
-          {can("sample.register") && <NavLink to="/frontdesk">Receive samples</NavLink>}
           {can("sample.assign") && <NavLink to="/assign">Assign work</NavLink>}
           {/* An administrator works from All samples; this is theirs only once something is assigned to them. */}
           {can("result.enter") && (!can("admin.override") || waiting > 0) && (
@@ -224,7 +225,14 @@ export default function Layout({ children }: { children: ReactNode }) {
               {waiting > 0 && <span className="nav-count">{waiting}</span>}
             </NavLink>
           )}
-          {can("sample.view.all") && <NavLink to="/samples" end>All samples</NavLink>}
+          {/* One entry for samples: the list, and receiving one from its page. Someone who receives
+              samples but cannot see them all lands on the receiving page, which lists what they can see. */}
+          {(can("sample.view.all") || can("sample.register")) && (
+            <NavLink to={can("sample.view.all") ? "/samples" : "/frontdesk"} end
+              className={({ isActive }) => (isActive || location.pathname === "/frontdesk" ? "active" : undefined)}>
+              Samples
+            </NavLink>
+          )}
           {(can("sample.view.all") || can("batch.view.all")) && <NavLink to="/batches">Batches</NavLink>}
           {LAB_REGISTER_VIEWS.some(can) && <NavLink to="/lab">Lab records</NavLink>}
           {can("report.view") && <NavLink to="/reports">Reports</NavLink>}

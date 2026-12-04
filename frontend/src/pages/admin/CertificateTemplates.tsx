@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiDelete, apiPatch, apiPost } from "../../api";
+import { useAuth } from "../../auth";
 import ConfirmModal from "../../components/ConfirmModal";
 import { Message } from "../../components/Feedback";
 import Field from "../../components/Field";
@@ -24,14 +25,125 @@ const BLANK = {
   show_storage_condition: true,
 };
 
+/** The one letterhead in Settings that every template prints under. */
+interface Letterhead {
+  lab_name: string;
+  company_name: string;
+  address: string;
+  licence_no: string;
+  phone: string;
+  email: string;
+  website: string;
+  footer_note: string;
+}
+interface TemplateListExtra {
+  can_manage: boolean;
+  letterhead?: Letterhead;
+  can_edit_letterhead?: boolean;
+}
+
+/** The top of a certificate as it prints, so the form shows what a template cannot change. */
+function LetterheadCard({ letterhead: lh, canEdit }: { letterhead: Letterhead; canEdit: boolean }) {
+  const { titles } = useAuth();
+  const contact = [
+    lh.licence_no && `Licence No: ${lh.licence_no}`, lh.phone && `Tel: ${lh.phone}`, lh.email, lh.website,
+  ].filter(Boolean).join(" · ");
+  return (
+    <div className="coa-lh">
+      <div className="coa-lh-head">
+        <b>Letterhead</b>
+        <span>Shared by every template</span>
+        <div className="spacer" />
+        {canEdit ? (
+          // A new tab, so what is typed in this form is not lost.
+          <a href="/admin/settings" target="_blank" rel="noopener noreferrer">Edit in Settings ↗</a>
+        ) : (
+          <span>Changed in Settings, by whoever manages it</span>
+        )}
+      </div>
+      <div className="coa-lh-body">
+        {titles.logo_url && <img src={titles.logo_url} alt="" />}
+        <div>
+          <b>{(lh.company_name || lh.lab_name).toUpperCase()}</b>
+          {lh.company_name && <div>{lh.lab_name}</div>}
+          {lh.address && <small>{lh.address}</small>}
+          {contact && <small>{contact}</small>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** What a template decides about a certificate: everything but its name. */
+function layoutOf(t: typeof BLANK) {
+  const { title, header_note, footer_note } = t;
+  return { title, header_note, footer_note, ...Object.fromEntries(OPTIONS.map((o) => [o.key, t[o.key as keyof typeof t]])) };
+}
+type Layout = ReturnType<typeof layoutOf>;
+interface Previewing { name: string; layout: Layout }
+
+/**
+ * A made-up certificate in a layout, drawn by the server from the same page a printed copy is,
+ * on today's letterhead and marked SPECIMEN. Nothing is saved or recorded by looking.
+ */
+function PreviewModal({ name, layout, onClose }: Previewing & { onClose: () => void }) {
+  const [html, setHtml] = useState("");
+  const [error, setError] = useState("");
+  const frame = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    let live = true;
+    apiPost<{ html: string }>("/api/certificate-templates/preview/", layout)
+      .then((r) => live && setHtml(r.html))
+      .catch((err) => live && setError(err instanceof Error ? err.message : "Could not prepare the preview."));
+    return () => {
+      live = false;
+    };
+  }, [layout]);
+
+  return (
+    <ModalBackdrop onClick={onClose}>
+      <div className="modal preview" role="dialog" aria-modal="true" aria-label={`Preview of ${name}`}
+        onClick={(e) => e.stopPropagation()}>
+        <div className="preview-head">
+          <div>
+            <b title={name}>{name}</b>
+            <span>Specimen with made-up details. Signature lines follow the default workflow; a product prints its own.</span>
+          </div>
+          <button className="ghost small" disabled={!html} onClick={() => frame.current?.contentWindow?.print()}>
+            Print specimen
+          </button>
+          <button className="ghost small" onClick={onClose} autoFocus>Close</button>
+        </div>
+        <div className="preview-body">
+          {error ? (
+            <div className="preview-note"><Message kind="error">{error}</Message></div>
+          ) : html ? (
+            // No scripts run in it; same origin only so Print can reach it.
+            <iframe ref={frame} srcDoc={html} title={`Specimen certificate: ${name}`} sandbox="allow-same-origin allow-modals" />
+          ) : (
+            <div className="preview-note">Preparing the preview…</div>
+          )}
+        </div>
+      </div>
+    </ModalBackdrop>
+  );
+}
+
 function TemplateModal({
   editing,
+  letterhead,
+  canEditLetterhead,
   onDone,
   onClose,
+  onPreview,
 }: {
   editing: CertificateTemplateRow | null;
+  letterhead?: Letterhead;
+  canEditLetterhead: boolean;
   onDone: () => void;
   onClose: () => void;
+  onPreview: (p: Previewing) => void;
 }) {
   const toast = useToast();
   const [f, setF] = useState(editing ?? BLANK);
@@ -41,8 +153,7 @@ function TemplateModal({
   const save = async () => {
     setBusy(true);
     setError("");
-    const { name, title, header_note, footer_note } = f;
-    const body = { name, title, header_note, footer_note, ...Object.fromEntries(OPTIONS.map((o) => [o.key, f[o.key as keyof typeof f]])) };
+    const body = { name: f.name, ...layoutOf(f) };
     try {
       await (editing
         ? apiPatch(`/api/certificate-templates/${editing.id}/`, body)
@@ -64,6 +175,7 @@ function TemplateModal({
           A template sets how a certificate looks. Tests, limits, results, outcomes and signatures always
           print, and no template can remove them.
         </p>
+        {letterhead && <LetterheadCard letterhead={letterhead} canEdit={canEditLetterhead} />}
         <Field label="Template name" required>
           <input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoFocus />
         </Field>
@@ -74,7 +186,8 @@ function TemplateModal({
           <input value={f.header_note} onChange={(e) => setF({ ...f, header_note: e.target.value })} placeholder="e.g. For export" />
         </Field>
         <Field label="Footer" hint="Blank uses the footer in Settings">
-          <textarea rows={2} value={f.footer_note} onChange={(e) => setF({ ...f, footer_note: e.target.value })} />
+          <textarea rows={2} value={f.footer_note} onChange={(e) => setF({ ...f, footer_note: e.target.value })}
+            placeholder={letterhead?.footer_note || undefined} />
         </Field>
         <div className="option-grid">
           {OPTIONS.map((o) => (
@@ -87,6 +200,11 @@ function TemplateModal({
         </div>
         {error && <Message kind="error">{error}</Message>}
         <div className="actions">
+          <button className="ghost" style={{ marginRight: "auto" }} disabled={!f.title.trim()}
+            title="See a made-up certificate in this layout, with the changes above, before saving"
+            onClick={() => onPreview({ name: `${f.name.trim() || "New template"} (not saved)`, layout: layoutOf(f) })}>
+            Preview
+          </button>
           <button className="subtle" disabled={busy} onClick={onClose}>Cancel</button>
           <button className="primary" disabled={busy || !f.name.trim() || !f.title.trim()} onClick={() => void save()}>
             {busy ? "Saving…" : "Save template"}
@@ -100,10 +218,11 @@ function TemplateModal({
 /** How certificates are laid out. Each product uses the default unless it names another. */
 export default function CertificateTemplates() {
   const toast = useToast();
-  const list = useList<CertificateTemplateRow, { can_manage: boolean }>("/api/certificate-templates/");
+  const list = useList<CertificateTemplateRow, TemplateListExtra>("/api/certificate-templates/");
   const [editing, setEditing] = useState<CertificateTemplateRow | null>(null);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<CertificateTemplateRow | null>(null);
+  const [previewing, setPreviewing] = useState<Previewing | null>(null);
   const canManage = list.data?.can_manage ?? false;
 
   const act = async (action: () => Promise<unknown>, ok: string) => {
@@ -154,6 +273,9 @@ export default function CertificateTemplates() {
                       <td>
                         {canManage && (
                           <div className="actions-bar">
+                            <button className="subtle small" onClick={() => setPreviewing({ name: t.name, layout: layoutOf(t) })}>
+                              Preview
+                            </button>
                             <button className="subtle small" onClick={() => setEditing(t)}>Edit</button>
                             {!t.is_default && (
                               <>
@@ -184,13 +306,18 @@ export default function CertificateTemplates() {
       {(creating || editing) && (
         <TemplateModal
           editing={editing}
+          letterhead={list.data?.letterhead}
+          canEditLetterhead={list.data?.can_edit_letterhead ?? false}
           onDone={() => void list.reload()}
           onClose={() => {
             setCreating(false);
             setEditing(null);
           }}
+          onPreview={setPreviewing}
         />
       )}
+      {/* After the form, so it opens on top of it and closing it goes back to the form. */}
+      {previewing && <PreviewModal {...previewing} onClose={() => setPreviewing(null)} />}
       {deleting && (
         <ConfirmModal
           title={`Delete “${deleting.name}”?`}

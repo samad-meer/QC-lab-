@@ -30,6 +30,8 @@ from .models import (
     CommentKind,
     ReceiptCompletion,
     ResponseType,
+    ResultMark,
+    ResultReview,
     RetestKind,
     RetestRequest,
     RetestStatus,
@@ -42,6 +44,7 @@ from .rules import (
     active_hold,
     attempt_for,
     attempt_of,
+    certificate_of,
     current_step_key,
     display_answer,
     has_receipt_checks,
@@ -51,6 +54,7 @@ from .rules import (
     pending,
     require_can_complete,
     require_can_work,
+    result_lines,
     stamp,
     step_of,
     waivers,
@@ -211,6 +215,87 @@ def clear_answer(sample, item_id, user, reason: str):
         previous.save()
         record(user, "CHECKLIST_CLEARED", "sample", sample.sample_no, step=step.name, item=item.label,
                previous=display_answer(item, previous), reason=reason, attempt=attempt)
+
+
+# --- each result, stage by stage ------------------------------------------
+
+def mark_results(sample, user, stage_key: str, line, mark: str, remark: str = "", reason: str = "") -> list[ResultReview]:
+    """
+    Mark a result of the certificate in review checked, or queried with a remark, at the review stage
+    it waits at. line "rest" marks every result not yet marked here as checked. A changed mark needs a
+    reason and keeps the earlier one; a query tells the analyst.
+    """
+    step = step_of(sample, stage_key or "")
+    if step.stage is None:
+        raise ExecutionError("Results are checked at the review levels, once the analyst has signed.")
+    if mark not in ResultMark.values:
+        raise ExecutionError("Mark the result checked or queried.")
+    remark = (remark or "").strip()
+    if len(remark) > 500:
+        raise ExecutionError("Keep the remark under 500 characters.")
+    if mark == ResultMark.QUERY and not remark:
+        raise ExecutionError("Say what the query is: the analyst and the reviewers after you will read it.")
+    reason = (reason or "").strip()[:500]
+    rest = line == "rest"
+    if rest and mark != ResultMark.CHECKED:
+        raise ExecutionError("Only checked can be given to every result at once; query them one by one.")
+    with transaction.atomic():
+        sample = _lock(sample)
+        require_can_work(sample, step, user)
+        attempt = attempt_of(sample)
+        cert = certificate_of(sample, attempt)
+        lines = result_lines(cert)
+        if not lines:
+            raise ExecutionError("This certificate carries no results to check.")
+        standing = {
+            m.line: m for m in ResultReview.objects.select_for_update().filter(
+                certificate=cert, stage=step.key, replaced_at__isnull=True)
+        }
+        if rest:
+            wanted = [i for i in range(len(lines)) if i not in standing]
+            if not wanted:
+                raise ExecutionError("Every result already has a mark at this review level.")
+        else:
+            try:
+                wanted = [int(line)]
+            except (TypeError, ValueError):
+                raise ExecutionError("Choose a result.")
+            if not 0 <= wanted[0] < len(lines):
+                raise ExecutionError("That result is not on the certificate.")
+        made = []
+        for i in wanted:
+            name = lines[i].get("name", "")
+            previous = standing.get(i)
+            if previous is not None:
+                if previous.mark == mark and previous.remark == remark:
+                    made.append(previous)
+                    continue
+                if not reason:
+                    raise ExecutionError(f"Say why the mark on “{name}” is changing: the earlier mark stays on record.")
+                previous.replaced_at = timezone.now()
+                previous.replaced_by = user
+                previous.change_reason = reason
+                previous.save()
+            review = ResultReview.objects.create(
+                sample=sample, certificate=cert, stage=step.key, line=i, test_name=name[:200],
+                mark=mark, remark=remark, marked_by=user,
+            )
+            made.append(review)
+            if not rest:
+                record(
+                    user, "RESULT_REVIEW_CHANGED" if previous else "RESULT_REVIEWED", "sample", sample.sample_no,
+                    step=step.name, test=name, mark=review.get_mark_display().lower(), remark=remark,
+                    previous=previous.get_mark_display().lower() if previous else "", reason=reason,
+                    certificate_version=cert.version,
+                )
+        if rest:
+            record(user, "RESULTS_CHECKED", "sample", sample.sample_no, step=step.name, count=len(wanted),
+                   tests=", ".join(lines[i].get("name", "") for i in wanted), certificate_version=cert.version)
+        if mark == ResultMark.QUERY:
+            notify(sample.assigned_analyst, "RESULT_QUERIED",
+                   f"{sample.sample_no}: “{lines[wanted[0]].get('name', '')}” queried at “{step.name}”",
+                   f"{user.display_name()}: “{remark}”", sample=sample, actor=user)
+        return made
 
 
 # --- attachments ---------------------------------------------------------
@@ -569,7 +654,7 @@ def claim(sample, step_key: str, by) -> Assignment:
         who = holder(sample, step)
         if who is not None:
             raise ExecutionError(
-                "You already hold this stage." if who.id == by.id
+                "You already hold this review." if who.id == by.id
                 else f"“{step.name}” is assigned to {who.display_name()}."
             )
         waiting = pending(sample, step)
@@ -846,7 +931,7 @@ def mark_retest_used(req: RetestRequest, new_result, by):
 # --- waivers -------------------------------------------------------------
 
 def waive(sample, item_id, by, reason: str) -> Waiver:
-    _require_perm(by, "stage.waive", sample, "You do not have permission to waive stage requirements.")
+    _require_perm(by, "stage.waive", sample, "You do not have permission to waive workflow requirements.")
     item = _item_of(sample, item_id)
     step = step_of(sample, item.step)
     if not item.waivable:
@@ -865,9 +950,9 @@ def waive(sample, item_id, by, reason: str) -> Waiver:
             raise ExecutionError("You cannot waive a requirement of your own testing — someone independent must.")
         who = holder(sample, step)
         if not step.is_testing and who is not None and who.id == by.id and not overrides(
-            by, "A stage's requirements are waived by someone other than the person holding it."
+            by, "A review level's requirements are waived by someone other than the person holding it."
         ):
-            raise ExecutionError("You hold this stage, so someone else must waive its requirements.")
+            raise ExecutionError("You hold this review, so someone else must waive its requirements.")
         attempt = attempt_for(sample, step)
         if Waiver.objects.filter(sample=sample, item=item, attempt=attempt).exists():
             raise ExecutionError(f"“{item.label}” is already waived for this attempt.")

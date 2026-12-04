@@ -11,9 +11,12 @@ import { fmtDate, fmtDateTime } from "../util";
 function PhotoPanel({
   profile,
   onChanged,
+  mayEdit,
 }: {
   profile: ProfileType;
   onChanged: (p: ProfileType) => void;
+  /** Their role holds "Edit their own profile". */
+  mayEdit: boolean;
 }) {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -67,6 +70,17 @@ function PhotoPanel({
     }
   };
 
+  if (!mayEdit) {
+    return (
+      <div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
+        <Avatar name={profile.name} photoUrl={profile.photo_url} size={104} />
+        <div style={{ fontSize: 11.5, color: "var(--ink-3)", textAlign: "center", maxWidth: 190 }}>
+          Shown in the app only — never on a certificate.
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: "grid", gap: 12, justifyItems: "center" }}>
       <Avatar name={profile.name} photoUrl={profile.photo_url} size={104} />
@@ -101,9 +115,12 @@ function PhotoPanel({
 
 export default function Profile() {
   const toast = useToast();
-  const { refreshUser } = useAuth();
+  const { refreshUser, can } = useAuth();
+  const mayEdit = can("profile.edit");
   const [profile, setProfile] = useState<ProfileType | null>(null);
   const [loadError, setLoadError] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [saving, setSaving] = useState(false);
@@ -112,6 +129,8 @@ export default function Profile() {
   const apply = useCallback(
     (p: ProfileType) => {
       setProfile(p);
+      setFirstName(p.first_name ?? "");
+      setLastName(p.last_name ?? "");
       setPhone(p.phone ?? "");
       setEmail(p.email ?? "");
       // Keep the top bar in step — the avatar lives there too.
@@ -141,14 +160,16 @@ export default function Profile() {
     );
   }
 
-  const contactDirty = phone !== (profile.phone ?? "") || email !== (profile.email ?? "");
+  const contactDirty =
+    firstName !== (profile.first_name ?? "") || lastName !== (profile.last_name ?? "") ||
+    phone !== (profile.phone ?? "") || email !== (profile.email ?? "");
 
   const saveContact = async () => {
     setSaving(true);
     setSaveError("");
     try {
-      apply(await apiPatch<ProfileType>("/api/auth/profile/", { phone, email }));
-      toast("ok", "Contact details saved");
+      apply(await apiPatch<ProfileType>("/api/auth/profile/", { first_name: firstName, last_name: lastName, phone, email }));
+      toast("ok", "Your details saved");
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : "Could not save.");
     } finally {
@@ -171,8 +192,10 @@ export default function Profile() {
         <h1>My account</h1>
         <p className="sub">
           Your record and what you are permitted to do. Employment details and your role are
-          maintained by an administrator. You can change your photo, contact details and
-          password here.
+          maintained by an administrator.{" "}
+          {mayEdit
+            ? "You can change your name, photo, contact details and password here."
+            : "You can change your password here; your role does not change your name, photo or contact details."}
         </p>
       </div>
 
@@ -181,7 +204,7 @@ export default function Profile() {
           <h2>Identity</h2>
         </div>
         <div className="card-body side-by-side narrow">
-          <PhotoPanel profile={profile} onChanged={apply} />
+          <PhotoPanel profile={profile} onChanged={apply} mayEdit={mayEdit} />
 
           <div style={{ display: "grid", gap: 20, alignContent: "start" }}>
             <div className="kv">
@@ -211,10 +234,41 @@ export default function Profile() {
               </div>
             </div>
             <div style={{ fontSize: 12.5, color: "var(--ink-3)" }}>
-              Name, employee ID, designation and date of joining are set by an administrator.
+              {mayEdit ? "Employee ID" : "Name, employee ID"}, designation and date of joining are set by an
+              administrator.
             </div>
 
-            <div style={{ borderTop: "1px solid var(--line)", paddingTop: 18 }}>
+            {!mayEdit && (
+              <div style={{ borderTop: "1px solid var(--line)", paddingTop: 18 }}>
+                <div className="kv">
+                  <div>
+                    <div className="k">Phone</div>
+                    {adminSet(profile.phone)}
+                  </div>
+                  <div>
+                    <div className="k">Email</div>
+                    {adminSet(profile.email)}
+                  </div>
+                </div>
+                <div style={{ fontSize: 12.5, color: "var(--ink-3)", marginTop: 12 }}>
+                  Your role cannot change your name, photo, phone or email. An administrator can change your
+                  name, phone and email for you, or give your role “Edit their own profile” on the Roles screen.
+                </div>
+              </div>
+            )}
+            {mayEdit && <div style={{ borderTop: "1px solid var(--line)", paddingTop: 18 }}>
+              <div className="form-row" style={{ maxWidth: 520, marginBottom: 14 }}>
+                <label className="field">
+                  First name
+                  <input value={firstName} maxLength={150} autoComplete="given-name"
+                    onChange={(e) => setFirstName(e.target.value)} />
+                </label>
+                <label className="field">
+                  Last name
+                  <input value={lastName} maxLength={150} autoComplete="family-name"
+                    onChange={(e) => setLastName(e.target.value)} />
+                </label>
+              </div>
               <div className="form-row" style={{ maxWidth: 520 }}>
                 <label className="field">
                   Phone
@@ -235,6 +289,8 @@ export default function Profile() {
                   <button
                     className="ghost"
                     onClick={() => {
+                      setFirstName(profile.first_name ?? "");
+                      setLastName(profile.last_name ?? "");
                       setPhone(profile.phone ?? "");
                       setEmail(profile.email ?? "");
                       setSaveError("");
@@ -244,11 +300,11 @@ export default function Profile() {
                     Discard
                   </button>
                   <button className="primary" onClick={() => void saveContact()} disabled={saving}>
-                    {saving ? "Saving…" : "Save contact details"}
+                    {saving ? "Saving…" : "Save your details"}
                   </button>
                 </div>
               )}
-            </div>
+            </div>}
           </div>
         </div>
       </div>

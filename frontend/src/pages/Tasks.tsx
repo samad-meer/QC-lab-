@@ -37,7 +37,7 @@ const SECTIONS: { key: Group; title: string; short: string; hint: string; tone: 
   { key: "receipts", title: "Receipt checks to complete", short: "Receipt checks", hint: "Testing cannot start until these are done", tone: "hot", icon: "inbox" },
   { key: "to_accept", title: "Handed to you", short: "Handed to you", hint: "Accept to start work, or decline with a reason", tone: "hot", icon: "handoff" },
   { key: "returned", title: "Returned for correction", short: "Returned", hint: "Sent back by a reviewer — their reason is below", tone: "fail", icon: "back" },
-  { key: "to_review", title: "Awaiting your review", short: "Review", hint: "Stages your role signs, not already signed by you", tone: "hot", icon: "sign" },
+  { key: "to_review", title: "Awaiting your review", short: "Review", hint: "Review levels your role signs, not already signed by you", tone: "hot", icon: "sign" },
   { key: "my_testing", title: "Your testing", short: "Testing", hint: "Samples you hold, with what each still needs", tone: "info", icon: "flask" },
   { key: "retests_to_decide", title: "Retests to decide", short: "Retest to decide", hint: "Failed results whose analyst asks for a retest", tone: "hot", icon: "retest" },
   { key: "needs_reassigning", title: "Declined — needs reassigning", short: "Needs reassigning", hint: "Someone declined the work; nobody holds it now", tone: "fail", icon: "people" },

@@ -194,7 +194,7 @@ class TheRecordStillBindsTheAdministratorTests(OverrideTestBase):
         cert_id = self.admin_signs_as_analyst(sample).data["id"]
         r = self.post(f"/api/certificates/{cert_id}/sign/", {"password": PW, "stage": 2})
         self.assertEqual(r.status_code, 400)
-        self.assertIn("no longer waiting at that stage", r.data["detail"])
+        self.assertIn("no longer waiting at that review level", r.data["detail"])
 
     def test_someone_elses_words_and_acceptance_stay_theirs(self):
         sample = self.register_sample()

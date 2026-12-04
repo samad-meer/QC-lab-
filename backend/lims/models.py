@@ -321,6 +321,9 @@ class WorkflowStage(models.Model):
     # Must someone take the stage (or accept it when it is assigned to them)
     # before they can sign it? Off means anyone holding the role may sign.
     requires_acceptance = models.BooleanField(default=False)
+    # Must the reviewer mark every result of the certificate checked here before signing? A result
+    # queried at a stage stops its signature either way (execution.ResultReview).
+    check_each_result = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["version", "order"]

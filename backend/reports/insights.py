@@ -97,7 +97,9 @@ def previous_window(window: Window) -> tuple[Window | None, str]:
     else:
         start = window.start - (window.stop - window.start)
         label = "the period before"
-    stop = min(start + elapsed, window.start)
+    # A finished month is put beside the whole month before it, however many days each has: November's
+    # 30 days beside all 31 of October's, not October less its last day.
+    stop = window.start if window.key == "lastmonth" else min(start + elapsed, window.start)
     return Window("previous", label, start, stop), label
 
 

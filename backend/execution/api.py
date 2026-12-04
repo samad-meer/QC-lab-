@@ -69,6 +69,15 @@ def checklist_answer(request, pk):
 
 
 @api_view(["POST"])
+def result_review(request, pk):
+    """Mark a result of the certificate in review checked or queried, at the stage it waits at."""
+    sample = _visible_sample(request, pk)
+    d = request.data
+    return _act(request, sample, services.mark_results, sample, request.user, d.get("stage", ""), d.get("line"),
+                d.get("mark", ""), d.get("remark", ""), d.get("reason", ""))
+
+
+@api_view(["POST"])
 @parser_classes([MultiPartParser, FormParser])
 def upload(request, pk):
     sample = _visible_sample(request, pk)

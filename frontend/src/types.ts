@@ -40,6 +40,10 @@ export type Permission =
   | "custody.destroy"
   | "change.manage"
   | "change.approve"
+  | "dashboard.trends"
+  | "dashboard.workload"
+  | "dashboard.equipment"
+  | "profile.edit"
   | LabRegisterView
   | `report.open.${ReportKey}`;
 
@@ -339,6 +343,8 @@ export interface DemoLogin {
   username: string;
   name: string;
   role: string;
+  /** One line on what the account does, for the sign-in page's demo list. */
+  about?: string;
 }
 
 export interface LabConfig extends LabTitles {
@@ -405,6 +411,8 @@ export interface WorkflowStage {
   role_name: string;
   /** Must someone take the stage (or accept it) before signing? */
   requires_acceptance?: boolean;
+  /** Must every result of the certificate be marked checked here before signing? */
+  check_each_result?: boolean;
 }
 
 /** A workflow as one version of it — what a sample is bound to. */
@@ -978,6 +986,37 @@ export interface Execution {
   retests: RetestView[];
   file_types: string[];
   max_upload_mb: number;
+  /** Each result as every review stage marked it; null until the analyst has signed. */
+  results_review: ResultsReview | null;
+}
+
+export type ResultMarkKind = "CHECKED" | "QUERY";
+
+/** One review stage's mark on one result: checked, or queried with a remark. Never edited: a change adds one. */
+export interface ResultMarkView {
+  id: number;
+  stage: string;
+  line: number;
+  mark: ResultMarkKind;
+  label: string;
+  remark: string;
+  by: PersonRef;
+  at: string;
+  current: boolean;
+  replaced_by: PersonRef | null;
+  replaced_at: string | null;
+  change_reason: string;
+}
+
+export interface ResultsReview {
+  certificate_version: number;
+  /** The version was sent back: these are its marks, kept for the analyst to read. */
+  sent_back: boolean;
+  lines: { line: number; name: string; method: string; unit: string; limit_text: string; value: string; outcome: string }[];
+  stages: { key: string; name: string; title: string; check_each_result: boolean }[];
+  marks: ResultMarkView[];
+  /** The stage this person may mark now, if any. */
+  can_mark: string | null;
 }
 
 export interface Candidate extends PersonRef {
@@ -1241,7 +1280,7 @@ export interface SpecSummary {
 }
 
 export type CheckpointKind =
-  | "NUMBER" | "PERCENT" | "TIME_RANGE" | "TIME" | "DATE" | "TEXT" | "YES_NO" | "CHOICE" | "FILE";
+  | "NUMBER" | "PERCENT" | "TIME_RANGE" | "TIME" | "DATE" | "TEXT" | "YES_NO" | "CHOICE" | "FILE" | "CALCULATED";
 
 /** One option of a choice, and whether it is an acceptable answer. */
 export interface ChoiceOption {
@@ -1302,6 +1341,10 @@ export interface QcCheckpointDef {
   choices: ChoiceOption[];
   /** The lab's own name for the kind, such as Temperature; empty for a built-in kind. */
   kind_name: string;
+  /** Its short name in formulas, such as gross or w1; may be empty. */
+  code: string;
+  /** Calculated: worked out by the system from the short names of others, such as gross - tare. */
+  formula: string;
 }
 
 /** One step of a recorded stage, as the batch record prints it. */
@@ -1310,7 +1353,48 @@ export interface QcStepDef {
   order: number;
   title: string;
   instructions: string;
+  /** A table: its check points are its columns, and a row is written each time. */
+  repeats: boolean;
+  /** A table: the rows needed before the stage is signed, and the most it may have (null: no limit). */
+  min_rows: number;
+  max_rows: number | null;
+  /** A table: the signatures every row takes, such as Done by and Checked by. */
+  row_signoffs: QcSignoffDef[];
   checkpoints: QcCheckpointDef[];
+}
+
+/** A column of one of the lab's tables: a check point as a stage keeps it, without its place in a stage. */
+export interface RecordTableColumn {
+  label: string;
+  kind: CheckpointKind;
+  unit: string;
+  decimals: number;
+  required: boolean;
+  min_value: string | null;
+  max_value: string | null;
+  choices: ChoiceOption[];
+  kind_name: string;
+  code: string;
+  formula: string;
+  limit_text: string;
+}
+
+/**
+ * One of the lab's tables of rows, kept under Admin and added to any product's stages:
+ * an in-process sheet, a drum list, a line-clearance round. A stage takes a copy.
+ */
+export interface RecordTableDef {
+  id: number;
+  name: string;
+  description: string;
+  instructions: string;
+  min_rows: number;
+  max_rows: number | null;
+  is_active: boolean;
+  row_signoffs: { title: string; holder: string; role_id: number; role: string }[];
+  columns: RecordTableColumn[];
+  created_by: string;
+  updated_at: string;
 }
 
 /** One sign-off column of a recorded stage: "Done by (Operator)", signed by whoever holds its role. */
@@ -1362,7 +1446,18 @@ export type RecordColumn = QcSignoffDef & {
 };
 
 /** A value out of limit, with why. */
-export interface RecordFlag { label: string; shown: string; limit: string; reason: string }
+export interface RecordFlag { label: string; shown: string; limit: string; reason: string; row: number | null }
+
+/** One row of a table on a batch's record: its values by check point, and its own sign-offs. */
+export interface RecordTableRow {
+  n: number;
+  cells: Record<string, { entry: RecordEntry | null; history: RecordEntry[] }>;
+  signoffs: RecordColumn[];
+  /** Its first sign-off is signed, so its values are final. */
+  locked: boolean;
+  missing: string[];
+  out_of_limit: RecordFlag[];
+}
 
 /**
  * One recorded stage of one batch: its steps with their values, and its sign-off
@@ -1379,6 +1474,10 @@ export interface BatchStageRecord {
     locked: boolean;
     missing: string[];
     out_of_limit: RecordFlag[];
+    /** A table: its rows so far, the rows not yet signed by all, and whether another can be written. */
+    rows: RecordTableRow[];
+    unsigned_rows: number[];
+    can_add_row: boolean;
   })[];
   signoffs: RecordColumn[];
   /** A column is signed, so the values are final (signed at every step: some step is). */
@@ -1412,6 +1511,8 @@ export interface ProductStagesResponse {
   checkpoint_kinds: { value: CheckpointKind; label: string }[];
   /** The lab's own kinds of value, offered beside the built-in ones. */
   checkpoint_presets: CheckpointPreset[];
+  /** The lab's tables of rows, which a stage can be given with one click. */
+  record_tables: RecordTableDef[];
   /** Who can sign a sign-off column. */
   roles: { id: number; name: string }[];
   /** The product's own specification, shown with the stages that use it. */
@@ -1583,8 +1684,9 @@ export interface ReportDashboard extends ReportStamp {
   period: ReportTile[];
   failures: { tests: number; samples: number; batches: number; rejected_batches: number; to?: string };
   charts: {
-    flow: ReportTimeline;
-    outcomes: ReportTimeline;
+    /** Over time: sent only to whoever may see the trends (dashboard.trends). */
+    flow?: ReportTimeline;
+    outcomes?: ReportTimeline;
     status: { label: string; value: number; to?: string }[];
     sections: { label: string; value: number; to?: string }[];
     analysts?: { label: string; pending: number; overdue: number; to?: string }[];
@@ -1627,13 +1729,14 @@ export interface EquipmentGroup { title: string; to: string; rows: { key: string
 export interface DashboardInsights {
   compare: string | null;
   tiles: InsightTile[];
-  turnaround: { bands: { label: string; value: number }[]; mean: number | null; on_time: number; late: number; to: string };
-  outlook: {
+  /** Turnaround, outlook and ageing are the Workload tab: sent only with dashboard.workload. */
+  turnaround?: { bands: { label: string; value: number }[]; mean: number | null; on_time: number; late: number; to: string };
+  outlook?: {
     overdue: { value: number; to: string };
     days: { date: string; value: number; to: string }[];
     later: { value: number; to: string };
   };
-  ageing: {
+  ageing?: {
     bands: { key: string; label: string }[];
     stages: { key: string; label: string; values: number[]; links: string[] }[];
   };

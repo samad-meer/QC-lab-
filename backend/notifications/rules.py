@@ -21,18 +21,18 @@ EVENTS: dict[str, dict] = {
     },
     "REVIEW_NAMED": {
         "label": "Review reached a named person",
-        "hint": "To the reviewer a stage is assigned to, when the sample reaches them.",
+        "hint": "To the reviewer a review level is assigned to, when the sample reaches them.",
         "kinds": {"YOUR_TURN"},
     },
     "REVIEW_OPEN": {
         "label": "Review waiting, nobody named",
-        "hint": "To everyone who could take the stage, when the sample reaches it and nobody is assigned.",
+        "hint": "To everyone who could take the review, when the sample reaches it and nobody is assigned.",
         "kinds": {"REVIEW_WAITING"},
     },
     "RETURNED": {
         "label": "Work sent back",
-        "hint": "To the analyst, with the reviewer's reason.",
-        "kinds": {"RETURNED"},
+        "hint": "To the analyst, with the reviewer's reason, and when a reviewer queries one of their results.",
+        "kinds": {"RETURNED", "RESULT_QUERIED"},
     },
     "HOLDS": {
         "label": "Sample put on hold or released",

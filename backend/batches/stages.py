@@ -19,6 +19,7 @@ apply to one batch, before anything is done for it, and can add a stage to one
 batch alone; both are signed, with a reason, and the product's stages never
 change. A batch is released only when every required stage that applies has passed.
 """
+from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 
 from django.db import transaction
@@ -30,12 +31,14 @@ from accounts.passwords import confirm_password
 from audit.services import record
 from certificates.models import CertStatus, Certificate
 from lims.models import Sample, SampleStatus
+from . import formulas
 from .models import (
-    Batch, BatchCheckpointEntry, BatchStageApplicability, BatchStageAssignment, BatchStageResult, BatchStageSignature,
-    DispositionDecision, QcCheckpoint, QcStage, QcStagePlan, StageDecision, StageKind,
+    Batch, BatchCheckpointEntry, BatchRowSignature, BatchStageApplicability, BatchStageAssignment, BatchStageResult,
+    BatchStageSignature, CheckpointKind, DispositionDecision, QcCheckpoint, QcStage, QcStagePlan, StageDecision,
+    StageKind,
 )
 from .records import (  # noqa: F401  StageError is also this module's, as it always was
-    StageError, clean_signoffs, clean_steps, create_template, fields_of, is_record, outside, parse_value,
+    StageError, clean_signoffs, clean_steps, create_template, fields_of, flag_label, is_record, outside, parse_value,
     record_of, shown, template_rows,
 )
 
@@ -179,7 +182,7 @@ def _as_rows(plan: QcStagePlan | None) -> list[dict]:
     if plan is None:
         return []
     rows = []
-    for s in plan.stages.order_by("order").prefetch_related("steps__checkpoints", "signoffs"):
+    for s in plan.stages.order_by("order").prefetch_related("steps__checkpoints", "steps__row_signoffs", "signoffs"):
         steps, signoffs = template_rows(s)
         rows.append({"name": s.name, "description": s.description, "kind": s.kind, "required": s.required,
                      "after_previous": s.after_previous, "tests_key": tests_key(s),
@@ -229,7 +232,7 @@ def _shape(s: dict) -> str:
 
 # --- the stages of a batch ---------------------------------------------------------
 
-TEMPLATE = ("steps__checkpoints", "signoffs__role")
+TEMPLATE = ("steps__checkpoints", "steps__row_signoffs__role", "signoffs__role")
 
 
 def stages_of(batch: Batch) -> list[QcStage]:
@@ -286,10 +289,12 @@ def batch_stages(batch: Batch) -> list[dict]:
         signatures=list(batch.stage_signatures.select_related("signed_by").order_by("id")),
         assigned=list(batch.stage_assignments.select_related("assignee", "assigned_by").order_by("id")),
         in_force=_approved_ids(samples),
+        row_signatures=list(batch.row_signatures.select_related("signed_by").order_by("id")),
     )
 
 
-def _stage_rows(stages, samples, *, results, marks, entries, signatures, assigned, in_force) -> list[dict]:
+def _stage_rows(stages, samples, *, results, marks, entries, signatures, assigned, in_force,
+                row_signatures=()) -> list[dict]:
     """Where each of one batch's stages stands, from everything recorded for that batch."""
     rows = []
     for stage in stages:
@@ -303,8 +308,10 @@ def _stage_rows(stages, samples, *, results, marks, entries, signatures, assigne
         if is_record(stage):
             points = {cp.pk for step in stage.steps.all() for cp in step.checkpoints.all()}
             columns = {so.pk for so in stage.signoffs.all()}
+            row_columns = {rs.pk for step in stage.steps.all() for rs in step.row_signoffs.all()}
             sheet = record_of(stage, [e for e in entries if e.checkpoint_id in points],
-                              [g for g in signatures if g.signoff_id in columns])
+                              [g for g in signatures if g.signoff_id in columns],
+                              [g for g in row_signatures if g.signoff_id in row_columns])
         if applicability and not applicability[-1].applies:
             status = NOT_APPLICABLE
         elif stage.kind == StageKind.TESTED:
@@ -408,12 +415,15 @@ def progress_many(batches) -> dict[int, dict | None]:
                           .select_related("signed_by").order_by("id"))
     assigned = by_batch(BatchStageAssignment.objects.filter(batch_id__in=staged)
                         .select_related("assignee", "assigned_by").order_by("id"))
+    row_signed = by_batch(BatchRowSignature.objects.filter(batch_id__in=staged)
+                          .select_related("signed_by").order_by("id"))
     out: dict[int, dict | None] = {pk: None for pk in ids}
     for pk in staged:
         mine = [sm for sm in samples.get(pk, []) if sm.qc_stage_id in {st.pk for st in stages[pk]}]
         out[pk] = _progress(_stage_rows(
             stages[pk], mine, results=results.get(pk, []), marks=marks.get(pk, []), entries=entries.get(pk, []),
-            signatures=signatures.get(pk, []), assigned=assigned.get(pk, []), in_force=in_force))
+            signatures=signatures.get(pk, []), assigned=assigned.get(pk, []), in_force=in_force,
+            row_signatures=row_signed.get(pk, [])))
     return out
 
 
@@ -769,6 +779,12 @@ def sign_blocker(batch: Batch, row: dict, signoff, user, act: bool = False, step
     mine = [c["signoff"].title for c in columns if c["signature"] and c["signature"].signed_by_id == user.pk]
     if mine and not allowed(user, f"One person signs only one column of a {where}."):
         return f"You signed “{mine[0]}” on this {where}; someone else signs “{signoff.title}”."
+    for st in ([step_row] if step_row is not None else sheet["steps"]):
+        if st["unsigned_rows"]:
+            n = st["unsigned_rows"][0]
+            waiting = next(c["signoff"].title for r in st["rows"] if r["n"] == n
+                           for c in r["columns"] if c["signature"] is None)
+            return f"Sign every row of “{st['step'].title}” first: row {n} waits for “{waiting}”."
     if part["missing"]:
         names = ", ".join(cp.label for cp in part["missing"][:5]) + ("…" if len(part["missing"]) > 5 else "")
         return f"Fill every required value{' of this step' if step_row is not None else ''} first: {names}."
@@ -784,13 +800,38 @@ class _Write(NamedTuple):
     reason: str
     correction: str
     upload: dict | None  # the photo or file that goes with it, if the check point takes one
+    row: int | None = None  # its row, on a table
+
+
+def _where(w: _Write) -> str:
+    return f"{w.cp.label}, row {w.row}" if w.row else w.cp.label
+
+
+def _row_number(raw, step) -> int:
+    try:
+        n = int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise StageError(f"Say which row of “{step.title}” the value is on.") from None
+    if n < 1:
+        raise StageError(f"Rows of “{step.title}” count from 1.")
+    return n
+
+
+def _row_final(step_row: dict, n: int) -> str:
+    """Why a row's values are final; empty while they can still be written."""
+    hit = next((r for r in step_row["rows"] if r["n"] == n), None)
+    if hit is not None and hit["locked"]:
+        return f"Row {n} of “{step_row['step'].title}” has been signed, so its values are final."
+    return ""
 
 
 def save_entries(batch: Batch, stage_id, by, items) -> list[BatchCheckpointEntry]:
     """
     Values written on a stage of the batch record. Each one is a new entry: a value
-    changed needs a reason, and a number outside its limits needs one too. All are
-    saved or none.
+    changed needs a reason, and a number outside its limits needs one too. On a table,
+    each value carries its row; a new row is the next after the last. Calculated values
+    are worked out again from what is written, and saved beside it, flagged like any
+    other. All are saved or none.
     """
     stage = _record_stage_of(batch, stage_id)
     row = _row(batch, stage)
@@ -800,46 +841,80 @@ def save_entries(batch: Batch, stage_id, by, items) -> list[BatchCheckpointEntry
         raise StageError(why)
     if not isinstance(items, list) or not items:
         raise StageError("Nothing to save.")
-    points = {p["checkpoint"].pk: (p, step) for step in row["record"]["steps"] for p in step["points"]}
-    writes = []
+    sheet = row["record"]
+    step_of = {cp.pk: st for st in sheet["steps"] for cp in st["step"].checkpoints.all()}
+    latest: dict[tuple, BatchCheckpointEntry | None] = {}
+    for st in sheet["steps"]:
+        for p in st["points"]:
+            latest[(p["checkpoint"].pk, None)] = p["entry"]
+        for r in st["rows"]:
+            for p in r["points"]:
+                latest[(p["checkpoint"].pk, r["n"])] = p["entry"]
+    writes, reasons, new_rows = [], {}, {}
     for item in items:
         item = item if isinstance(item, dict) else {}
-        point, step_row = points.get(item.get("checkpoint_id"), (None, None))
-        if point is None:
+        step_row = step_of.get(item.get("checkpoint_id"))
+        if step_row is None:
             raise StageError("That value is not one this stage asks for.")
-        cp, latest = point["checkpoint"], point["entry"]
+        step = step_row["step"]
+        cp = next(c for c in step.checkpoints.all() if c.pk == item.get("checkpoint_id"))
         final = step_locked(step_row)
         if final:
             raise StageError(final)
+        n = None
+        if step.repeats:
+            n = _row_number(item.get("row"), step)
+            top = max((r["n"] for r in step_row["rows"]), default=0)
+            if n > top:
+                if n > top + 1 or new_rows.setdefault(step.pk, n) != n:
+                    raise StageError(f"Write row {top + 1} of “{step.title}” next; rows are written in order.")
+                cap = step.max_rows or MAX_ROWS_EVER
+                if n > cap:
+                    raise StageError(f"“{step.title}” has at most {cap} row{'s' if cap != 1 else ''}.")
+            final = _row_final(step_row, n)
+            if final:
+                raise StageError(final)
+        elif item.get("row") not in (None, ""):
+            raise StageError(f"“{step.title}” is written once, not in rows.")
+        if cp.kind == CheckpointKind.CALCULATED:
+            # Worked out here, never typed: what can come for it is why it is out of limit.
+            reason = str(item.get("reason") or "").strip()[:500]
+            if reason:
+                reasons[(cp.pk, n)] = reason
+            continue
         value = parse_value(cp, item)
         if value is None:
             continue
+        before = latest.get((cp.pk, n))
         upload = value.pop("file", None)  # a photo or file travels beside the typed values
         full = {**dict.fromkeys(("number", "date", "start", "end", "yes_no")), "text": "", **value}
         # The same file again is no change, whatever it is called now.
-        if latest is not None and (latest.sha256 == upload["sha256"] if upload is not None
-                                   else fields_of(latest) == full):
+        if before is not None and (before.sha256 == upload["sha256"] if upload is not None
+                                   else fields_of(before) == full):
             continue
         flagged = outside(cp, full)
+        where = f"“{cp.label}”{f' on row {n}' if n else ''}"
         reason = str(item.get("reason") or "").strip()[:500]
         if flagged and not reason:
             what = (f"not an acceptable answer ({cp.limit_text()})" if cp.kind == "CHOICE"
                     else f"outside its limit of {cp.limit_text()}")
-            raise StageError(f"“{cp.label}” is {shown(cp, full)}, {what}. "
+            raise StageError(f"{where} is {shown(cp, full)}, {what}. "
                              "Say why. It stays on the record and QA acknowledges it.")
         correction = str(item.get("correction") or "").strip()[:500]
-        if latest is not None and not correction:
-            raise StageError(f"“{cp.label}” already reads {shown(cp, fields_of(latest))}. Say why it is being changed.")
-        writes.append(_Write(cp, full, flagged, reason if flagged else "", correction if latest is not None else "",
-                             upload))
+        if before is not None and not correction:
+            raise StageError(f"{where} already reads {shown(cp, fields_of(before))}. Say why it is being changed.")
+        writes.append(_Write(cp, full, flagged, reason if flagged else "", correction if before is not None else "",
+                             upload, n))
+    writes += _worked_out(stage, sheet, latest, writes, reasons)
     if not writes:
         return []
     with transaction.atomic():
         batch = _still_open(batch)
         made = [
             BatchCheckpointEntry.objects.create(
-                batch=batch, checkpoint=w.cp, out_of_limit=w.flagged, reason=w.reason, correction=w.correction,
-                entered_by=by, **{k: v for k, v in w.full.items() if k != "text"}, text=w.full["text"],
+                batch=batch, checkpoint=w.cp, row=w.row, out_of_limit=w.flagged, reason=w.reason,
+                correction=w.correction, entered_by=by,
+                **{k: v for k, v in w.full.items() if k != "text"}, text=w.full["text"],
                 **({"file": w.upload["upload"], "extension": w.upload["extension"],
                     "content_type": w.upload["content_type"], "size": w.upload["size"], "sha256": w.upload["sha256"]}
                    if w.upload is not None else {}),
@@ -847,16 +922,120 @@ def save_entries(batch: Batch, stage_id, by, items) -> list[BatchCheckpointEntry
             for w in writes
         ]
         record(by, "BATCH_RECORD_WRITTEN", "batch", batch.internal_id, stage=stage.name,
-               values=[f"{w.cp.label}: {shown(w.cp, w.full)}" for w in writes],
-               summary="; ".join(f"{w.cp.label} {shown(w.cp, w.full)}" for w in writes),
-               **({"out_of_limit": [f"{w.cp.label}: {w.reason}" for w in writes if w.flagged]}
+               values=[f"{_where(w)}: {shown(w.cp, w.full)}" for w in writes],
+               summary="; ".join(f"{_where(w)} {shown(w.cp, w.full)}" for w in writes),
+               **({"out_of_limit": [f"{_where(w)}: {w.reason}" for w in writes if w.flagged]}
                   if any(w.flagged for w in writes) else {}),
-               **({"corrections": [f"{w.cp.label}: {w.correction}" for w in writes if w.correction]}
+               **({"corrections": [f"{_where(w)}: {w.correction}" for w in writes if w.correction]}
                   if any(w.correction for w in writes) else {}),
-               **({"files": [f"{w.cp.label}: {w.full['text']} ({w.upload['size']} bytes, sha256 {w.upload['sha256']})"
+               **({"files": [f"{_where(w)}: {w.full['text']} ({w.upload['size']} bytes, sha256 {w.upload['sha256']})"
                              for w in writes if w.upload is not None]}
                   if any(w.upload is not None for w in writes) else {}))
     return made
+
+
+MAX_ROWS_EVER = 200
+TOO_BIG = Decimal(10) ** 12  # what a value on the record can hold
+RECALCULATED = "Worked out again from the values it uses."
+
+
+def calculated_values(stage, values: dict, rows_of: dict) -> dict:
+    """
+    Every calculated check point of a stage worked out from `values` ((check point, row) → number),
+    with `rows_of` (table step → its row numbers). Returns the same map with the calculated values in
+    it, to each one's decimals. A calculated value that uses another is worked out after it.
+    """
+    steps = list(stage.steps.all())
+    by_code = {cp.code.lower(): (cp, step) for step in steps for cp in step.checkpoints.all() if cp.code}
+    calcs = [(cp, step) for step in steps for cp in step.checkpoints.all() if cp.kind == CheckpointKind.CALCULATED]
+    values = dict(values)
+    if not calcs:
+        return values
+    trees = {}
+    for cp, _ in calcs:
+        try:
+            trees[cp.pk] = formulas.parse(cp.formula)
+        except formulas.FormulaError:
+            trees[cp.pk] = None  # checked when saved; never expected here
+
+    def reader(own_step, n):
+        def scalar(name):
+            hit = by_code.get(name)
+            if hit is None:
+                return None
+            cp, step = hit
+            if step.repeats:
+                return values.get((cp.pk, n)) if own_step is not None and step.pk == own_step.pk else None
+            return values.get((cp.pk, None))
+
+        def column(name):
+            hit = by_code.get(name)
+            if hit is None:
+                return None
+            cp, step = hit
+            if not step.repeats or (own_step is not None and step.pk == own_step.pk):
+                return None
+            return [values.get((cp.pk, m)) for m in sorted(rows_of.get(step.pk, ()))]
+        return scalar, column
+
+    for _ in range(len(calcs) + 1):
+        moved = False
+        for cp, step in calcs:
+            if trees[cp.pk] is None:
+                continue
+            for n in (sorted(rows_of.get(step.pk, ())) if step.repeats else [None]):
+                scalar, column = reader(step if step.repeats else None, n)
+                v = formulas.evaluate(trees[cp.pk], scalar, column)
+                # Kept as the record shows it, to the check point's decimals, and judged so.
+                if v is not None:
+                    v = v.quantize(Decimal(1).scaleb(-min(max(cp.decimals, 0), 6)), rounding=ROUND_HALF_UP)
+                    if abs(v) >= TOO_BIG:
+                        v = None
+                if values.get((cp.pk, n)) != v:
+                    if v is None:
+                        values.pop((cp.pk, n), None)
+                    else:
+                        values[(cp.pk, n)] = v
+                    moved = True
+        if not moved:
+            break
+    return values
+
+
+def _worked_out(stage, sheet: dict, latest: dict, writes: list, reasons: dict) -> list[_Write]:
+    """The calculated values that change with these writes, to be saved beside them."""
+    calcs = [(cp, st) for st in sheet["steps"] for cp in st["step"].checkpoints.all()
+             if cp.kind == CheckpointKind.CALCULATED]
+    if not calcs:
+        return []
+    values = {key: e.number for key, e in latest.items() if e is not None and e.number is not None}
+    rows_of = {st["step"].pk: {r["n"] for r in st["rows"]} for st in sheet["steps"] if st["step"].repeats}
+    for w in writes:
+        if w.full.get("number") is not None:
+            values[(w.cp.pk, w.row)] = w.full["number"]
+        if w.row:
+            rows_of.setdefault(w.cp.step_id, set()).add(w.row)
+    worked = calculated_values(stage, values, rows_of)
+    out = []
+    for cp, st in calcs:
+        for n in (sorted(rows_of.get(st["step"].pk, ())) if st["step"].repeats else [None]):
+            v = worked.get((cp.pk, n))
+            before = latest.get((cp.pk, n))
+            if v is None or (before is not None and before.number == v):
+                continue
+            where = f"“{cp.label}”{f' on row {n}' if n else ''}"
+            final = step_locked(st) or (_row_final(st, n) if n else "")
+            if final:
+                raise StageError(f"That would change {where}, which is worked out from it: {final}")
+            full = {**dict.fromkeys(("date", "start", "end", "yes_no")), "text": "", "number": v}
+            flagged = outside(cp, full)
+            reason = reasons.get((cp.pk, n), "")
+            if flagged and not reason:
+                raise StageError(f"{where} works out at {shown(cp, full)}, outside its limit of {cp.limit_text()}. "
+                                 "Say why. It stays on the record and QA acknowledges it.")
+            out.append(_Write(cp, full, flagged, reason if flagged else "", RECALCULATED if before is not None else "",
+                              None, n))
+    return out
 
 
 def sign_stage(batch: Batch, stage_id, signoff_id, by, password: str, comment: str = "",
@@ -893,7 +1072,7 @@ def sign_stage(batch: Batch, stage_id, signoff_id, by, password: str, comment: s
     last = signoff.pk == part["columns"][-1]["signoff"].pk
     flagged = part["out_of_limit"]
     if last and flagged and not (acknowledge and comment):
-        listed = "; ".join(f"{cp.label} {shown(cp, fields_of(e))}" for cp, e in flagged)
+        listed = "; ".join(f"{flag_label(cp, e)} {shown(cp, fields_of(e))}" for cp, e in flagged)
         raise StageError(f"{len(flagged)} value{'s are' if len(flagged) > 1 else ' is'} out of limit ({listed}). "
                          "Acknowledge that you have reviewed it, with a comment, to sign.")
     _signed(batch, by, password, f"QC stage {where}, {signoff.title}")
@@ -904,6 +1083,91 @@ def sign_stage(batch: Batch, stage_id, signoff_id, by, password: str, comment: s
             signed_by=by, comment=comment, acknowledged=bool(last and flagged),
         )
         record(by, "BATCH_STAGE_SIGNED", "batch", batch.internal_id, stage=where,
+               column=f"{signoff.title}{f' ({signoff.holder})' if signoff.holder else ''}",
+               **({"acknowledged": [f"{flag_label(cp, e)} {shown(cp, fields_of(e))}" for cp, e in flagged]}
+                  if last and flagged else {}),
+               **({"comment": comment} if comment else {}))
+    return signature
+
+
+# --- the signatures on every row of a table ---------------------------------------------------------
+
+def row_sign_blocker(batch: Batch, row: dict, step_row: dict, table_row: dict, signoff, user,
+                     act: bool = False) -> str:
+    """Why this person cannot sign this row sign-off now; empty when they can."""
+    n = table_row["n"]
+    here = next(c for c in table_row["columns"] if c["signoff"].pk == signoff.pk)
+    if here["signature"] is not None:
+        return f"“{signoff.title}” is signed on row {n}."
+    why = _open_for_work(batch, row)
+    if why:
+        return why
+    final = step_locked(step_row)
+    if final:
+        return final
+    before = [c for c in table_row["columns"] if c["signoff"].order < signoff.order and c["signature"] is None]
+    if before:
+        return f"“{before[0]['signoff'].title}” is signed first."
+    allowed = overrides if act else (lambda u, rule: has_perm(u, OVERRIDE))
+    if user.role_id != signoff.role_id and not allowed(user, f"“{signoff.title}” is signed by {signoff.role.name}."):
+        return f"“{signoff.title}” is signed by {signoff.role.name}."
+    # As on the stage, a row's first sign-off is the assignee's: whoever writes the rows signs for them.
+    if signoff.pk == table_row["columns"][0]["signoff"].pk:
+        theirs = _not_theirs(row, user, act, f"They sign “{signoff.title}” on its rows.")
+        if theirs:
+            return theirs
+    mine = [c["signoff"].title for c in table_row["columns"]
+            if c["signature"] and c["signature"].signed_by_id == user.pk]
+    if mine and not allowed(user, "One person signs only one column of a row."):
+        return f"You signed “{mine[0]}” on row {n}; someone else signs “{signoff.title}”."
+    if table_row["missing"]:
+        names = ", ".join(m.label for m in table_row["missing"][:4]) + ("…" if len(table_row["missing"]) > 4 else "")
+        return f"Fill row {n} first: {names}."
+    return ""
+
+
+def sign_row(batch: Batch, stage_id, step_id, row_n, signoff_id, by, password: str, comment: str = "",
+             acknowledge: bool = False) -> BatchRowSignature:
+    """
+    One row sign-off of one row of a table step, signed with a password, in order, by whoever holds
+    its role. Once the row's first sign-off is signed its values are final; its last acknowledges the
+    row's values out of limit.
+    """
+    stage = _record_stage_of(batch, stage_id)
+    row = _row(batch, stage)
+    step_row = next((st for st in row["record"]["steps"]
+                     if str(st["step"].pk) == str(step_id) and st["step"].repeats), None)
+    if step_row is None:
+        raise StageError("That is not a table of this stage.")
+    table_row = next((r for r in step_row["rows"] if str(r["n"]) == str(row_n)), None)
+    if table_row is None:
+        raise StageError(f"Row {row_n} of “{step_row['step'].title}” has nothing written on it yet.")
+    column = next((c for c in table_row["columns"] if str(c["signoff"].pk) == str(signoff_id)), None)
+    if column is None:
+        raise StageError(f"That is not one of the row sign-offs of “{step_row['step'].title}”.")
+    signoff = column["signoff"]
+    where = f"{stage.name}, {step_name(step_row['step'])}, row {table_row['n']}"
+    why = row_sign_blocker(batch, row, step_row, table_row, signoff, by, act=True)
+    if why:
+        record(by, "BATCH_RECORD_REFUSED", "batch", batch.internal_id, stage=where, reason=why)
+        raise StageError(why)
+    comment = (comment or "").strip()
+    if len(comment) > 500:
+        raise StageError("Keep the comment to 500 characters.")
+    last = signoff.pk == table_row["columns"][-1]["signoff"].pk
+    flagged = table_row["out_of_limit"]
+    if last and flagged and not (acknowledge and comment):
+        listed = "; ".join(f"{cp.label} {shown(cp, fields_of(e))}" for cp, e in flagged)
+        raise StageError(f"Row {table_row['n']} has {len(flagged)} value{'s' if len(flagged) > 1 else ''} out of limit "
+                         f"({listed}). Acknowledge that you have reviewed it, with a comment, to sign.")
+    _signed(batch, by, password, f"QC stage {where}, {signoff.title}")
+    with transaction.atomic():
+        batch = _still_open(batch)
+        signature = BatchRowSignature.objects.create(
+            batch=batch, signoff=signoff, row=table_row["n"], signed_by=by, comment=comment,
+            acknowledged=bool(last and flagged),
+        )
+        record(by, "BATCH_ROW_SIGNED", "batch", batch.internal_id, stage=where,
                column=f"{signoff.title}{f' ({signoff.holder})' if signoff.holder else ''}",
                **({"acknowledged": [f"{cp.label} {shown(cp, fields_of(e))}" for cp, e in flagged]}
                   if last and flagged else {}),
@@ -1071,6 +1335,10 @@ def _point_changes(where: str, old: dict, new: dict) -> list[str]:
         out.append(f"{where}: {old['decimals']} → {new['decimals']} decimals.")
     if old["required"] != new["required"]:
         out.append(f"{where}: now {'required' if new['required'] else 'optional'}.")
+    if old.get("code", "") != new.get("code", ""):
+        out.append(f"{where}: short name {old.get('code') or 'none'} → {new.get('code') or 'none'}.")
+    if old.get("formula", "") != new.get("formula", "") and new["kind"] == "CALCULATED":
+        out.append(f"{where}: formula {old.get('formula') or 'none'} → {new.get('formula')}.")
     return out
 
 
@@ -1086,6 +1354,14 @@ def _step_changes(stage: str, old: list[dict], new: list[dict]) -> list[str]:
         here = f"{stage} › {s['title']}"
         if o["instructions"] != s["instructions"]:
             out.append(f"{here}: instructions changed.")
+        if o.get("repeats", False) != s.get("repeats", False):
+            out.append(f"{here}: now {'a table, a row written each time' if s.get('repeats') else 'written once'}.")
+        elif s.get("repeats") and (o.get("min_rows"), o.get("max_rows")) != (s.get("min_rows"), s.get("max_rows")):
+            out.append(f"{here}: rows needed {o.get('min_rows')} → {s.get('min_rows')}, "
+                       f"most {o.get('max_rows') or 'no limit'} → {s.get('max_rows') or 'no limit'}.")
+        if o.get("row_signoffs", []) != s.get("row_signoffs", []) and s.get("repeats"):
+            titles = " → ".join(r["title"] + (f" ({r['holder']})" if r["holder"] else "") for r in s["row_signoffs"])
+            out.append(f"{here}: every row signed by {titles or 'nobody'}.")
         points_before = {c["label"].lower(): c for c in o["checkpoints"]}
         points_after = {c["label"].lower(): c for c in s["checkpoints"]}
         for c in s["checkpoints"]:
