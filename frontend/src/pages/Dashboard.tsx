@@ -23,7 +23,7 @@ const WAITING: { key: TaskBucket; title: string; hint: string; tone: "hot" | "fa
   { key: "receipts", title: "Receipt checks to complete", hint: "Testing cannot start until these are done", tone: "hot", icon: "inbox" },
   { key: "to_accept", title: "Handed to you", hint: "Accept to start work, or decline with a reason", tone: "hot", icon: "handoff" },
   { key: "returned", title: "Returned for correction", hint: "Sent back by a reviewer, with their reason", tone: "fail", icon: "back" },
-  { key: "to_review", title: "Awaiting your review", hint: "Stages your role signs", tone: "hot", icon: "sign" },
+  { key: "to_review", title: "Awaiting your review", hint: "Review levels your role signs", tone: "hot", icon: "sign" },
   { key: "my_testing", title: "Your testing", hint: "Samples you hold, with what each still needs", tone: "info", icon: "flask" },
   { key: "retests_to_decide", title: "Retests to decide", hint: "An analyst asks for a retest", tone: "hot", icon: "retest" },
   { key: "needs_reassigning", title: "Declined, needs reassigning", hint: "Nobody holds this work now", tone: "fail", icon: "people" },

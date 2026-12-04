@@ -149,7 +149,9 @@ class User(AbstractUser):
 
     # Fields an administrator owns; a user may never set these on themselves.
     ADMIN_ONLY_FIELDS = ("employee_id", "designation", "joining_date")
-    SELF_EDITABLE_FIELDS = ("phone",)
+    # What "Edit their own profile" (profile.edit) lets a person change on My account, with the email
+    # and the photo. Certificates and the activity log keep the name as it was when they signed.
+    SELF_EDITABLE_FIELDS = ("first_name", "last_name", "phone")
 
     def display_name(self) -> str:
         return self.get_full_name() or self.username

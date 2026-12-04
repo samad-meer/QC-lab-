@@ -123,11 +123,13 @@
 </style>
 </head>
 <body>
-{% if not is_original %}
+{% if preview %}
+<div class="watermark"><span>SPECIMEN</span></div>
+{% elif not is_original %}
 <div class="watermark"><span>DUPLICATE COPY {{ copy_number }}</span></div>
 {% endif %}
 <div class="page">
-  <div class="no-print"><button onclick="window.print()">Print this page</button></div>
+  {% if not preview %}<div class="no-print"><button onclick="window.print()">Print this page</button></div>{% endif %}
 
   <header class="letterhead">
     {% if logo %}<img class="logo" src="{{ logo }}" alt="">{% endif %}
@@ -144,8 +146,9 @@
   {% if c.layout.header_note %}<div class="header-note">{{ c.layout.header_note }}</div>{% endif %}
 
   <div class="copy-tag">
+    {% if preview %}<b>SPECIMEN</b> &nbsp;·&nbsp; a preview of the layout, not a certificate{% else %}
     Certificate No: <b>{{ c.sample_no }}/COA-v{{ c.certificate_version }}</b> &nbsp;·&nbsp;
-    {% if is_original %}ORIGINAL{% else %}<b>DUPLICATE COPY {{ copy_number }}</b>{% endif %}
+    {% if is_original %}ORIGINAL{% else %}<b>DUPLICATE COPY {{ copy_number }}</b>{% endif %}{% endif %}
   </div>
 
   <table class="info">
@@ -252,6 +255,12 @@
   {% if c.layout.footer_note %}<div class="footer-note">{{ c.layout.footer_note }}</div>
   {% elif lh.footer_note %}<div class="footer-note">{{ lh.footer_note }}</div>{% endif %}
 
+  {% if preview %}
+  <footer>
+    <div>Specimen: the details are made up, and the signature lines follow the default workflow. A real
+      certificate also carries its verification QR code and integrity hash here.</div>
+  </footer>
+  {% else %}
   <footer>
     <div>
       <div>Scan to verify this certificate is genuine and current:</div>
@@ -260,6 +269,7 @@
     </div>
     <img src="{{ qr }}" alt="Verification QR code">
   </footer>
+  {% endif %}
 </div>
 </body>
 </html>

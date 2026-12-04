@@ -21,8 +21,8 @@ MODULES: list[tuple[str, str, list[tuple[str, str, str]]]] = [
             ("sample.view.all", "See all samples",
              "See every sample in the lab. Without this, a user sees only samples assigned to them."),
             ("sample.assign", "Assign and reassign work",
-             "Reassign a sample's testing to another trained analyst, or name the person who reviews a "
-             "stage. Where the workflow asks for it, the person must accept before they can work."),
+             "Reassign a sample's testing to another trained analyst, or name the person who signs a "
+             "review level. Where the workflow asks for it, the person must accept before they can work."),
             ("sample.cancel", "Cancel samples",
              "Close a sample with no result: registered by mistake, damaged or not testable. Needs a "
              "reason and your password. A sample with a failed result cannot be cancelled."),
@@ -70,9 +70,9 @@ MODULES: list[tuple[str, str, list[tuple[str, str, str]]]] = [
             ("result.retest.authorize", "Authorize retests",
              "Allow a failed result to be retested, after reading the analyst's reason. A failed result "
              "is never replaced without this. Never for their own request or a result they entered."),
-            ("stage.waive", "Waive a stage requirement",
+            ("stage.waive", "Waive a workflow requirement",
              "Set aside a checklist item or document that its workflow marks as waivable, with a reason. "
-             "Whoever waives a requirement cannot also sign that stage."),
+             "Whoever waives a requirement cannot also sign that review level."),
         ],
     ),
     (
@@ -81,7 +81,7 @@ MODULES: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         [
             ("cert.sign.analysed", "Sign as “Analysed by”",
              "Build and sign the certificate for their own sample. Freezes the content and sends it "
-             "into its review stages. (Who signs each review stage is set per stage on the "
+             "into its review levels. (Who signs each review level is set per level on the "
              "Workflows screen, not here.)"),
             ("cert.withdraw", "Withdraw certificates",
              "Withdraw a released certificate that should no longer be relied on. Needs a reason and "
@@ -190,6 +190,17 @@ MODULES: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ],
     ),
     (
+        "account",
+        "My account",
+        [
+            ("profile.edit", "Edit their own profile",
+             "Change their own name, photo, phone and email on My account. Certificates they signed keep the "
+             "name they signed with. Without it they can read their record there but not change it; an "
+             "administrator can still change their name, phone and email on the Users screen. Their password "
+             "is always theirs to change."),
+        ],
+    ),
+    (
         "administration",
         "Administration",
         [
@@ -217,11 +228,11 @@ MODULES: list[tuple[str, str, list[tuple[str, str, str]]]] = [
             ("notification.manage", "Manage notification rules",
              "Choose which alerts are sent, who receives them, and how early an overdue warning goes out."),
             ("workflow.manage", "Manage review workflows",
-             "Create review workflows, set their stages and which role signs each one, and choose "
+             "Create review workflows, set their review levels and which role signs each one, and choose "
              "which products use them. Changes apply to samples registered afterwards."),
             ("admin.override", "Act in anyone's place",
              "Do any step of any sample in place of the person or role it belongs to: enter results, "
-             "sign any stage (more than once on one certificate), decide retests and waive requirements. "
+             "sign any review level (more than once on one certificate), decide retests and waive requirements. "
              "Every use is flagged in the activity log. Take this away to keep duties separated."),
         ],
     ),
@@ -327,6 +338,7 @@ MODULE_NOTES: dict[str, str] = {
     "reports": "A role opens only the reports ticked here, and only with “Open reports”.",
     "dashboard": "Lab at a glance shows with “Open reports” and the Sample Register. Its Scorecard, Pie charts "
                  "and Quality tabs come with that; Trends, Workload and Equipment only with what is ticked here.",
+    "account": "Everyone can open My account and change their password. Changing anything else there needs this.",
 }
 
 
@@ -372,10 +384,10 @@ SEGREGATION_CONFLICTS: list[tuple[str, str, str]] = [
      "Can enter results and also authorize retests. Deciding a retest of their own work is refused "
      "without the administrator override, but these duties are normally kept apart."),
     ("result.enter", "stage.waive",
-     "Can enter results and also waive stage requirements. Waiving a requirement of their own "
+     "Can enter results and also waive workflow requirements. Waiving a requirement of their own "
      "testing is refused without the administrator override, but these duties are normally kept apart."),
     ("admin.override", "role.manage",
-     "Can do any lab work in anyone's place, sign every stage of one certificate alone, and also "
+     "Can do any lab work in anyone's place, sign every review level of one certificate alone, and also "
      "change who may do what. Every use is flagged in the activity log, but duties are not separated."),
 ]
 

@@ -402,6 +402,9 @@ class ProfileTests(TestCase):
             employee_id="EMP-7", designation="Analyst", joining_date="2023-06-15",
         )
         self.user.sections.set([self.section])
+        # These tests are about what someone who may edit their profile can and cannot change;
+        # accounts/test_profile_edit.py is about the permission itself.
+        RolePermissionGrant.objects.create(role=self.roles["ANALYST"], permission="profile.edit", reason="test")
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
@@ -415,7 +418,7 @@ class ProfileTests(TestCase):
         self.assertEqual(
             {p["key"] for p in r.data["permission_labels"]},
             {"result.enter", "cert.sign.analysed", "sample.comment", "report.view", "custody.record",
-             *SEES_REGISTERS, *USUAL_REPORTS},
+             "profile.edit", *SEES_REGISTERS, *USUAL_REPORTS},
         )
         self.assertIsNone(r.data["photo_url"])
 

@@ -1,8 +1,10 @@
 import base64
+from datetime import datetime
 from io import BytesIO
 
 import qrcode
 from django.shortcuts import get_object_or_404, render
+from django.template.loader import render_to_string
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -13,7 +15,7 @@ from accounts.authz import has_perm
 from accounts.lab_zone import hour12
 from accounts.models import LabConfig
 from audit.services import record
-from lims.models import Sample
+from lims.models import Sample, Workflow
 from lims.workflow import samples_visible_to
 from .models import CertStatus, Certificate
 from .serializers import CertificateSerializer
@@ -131,7 +133,7 @@ def print_view_post(request, pk):
 
 def _logo_data_uri(cert, cfg) -> str:
     """The logo the certificate was signed with, inlined so a printed page carries it with no fetch."""
-    frozen = cert.content.get("letterhead")
+    frozen = cert.content.get("letterhead") if cert else None
     name = frozen["logo"] if frozen else (cfg.logo.name if cfg.logo else "")
     if not name:
         return ""
@@ -213,6 +215,65 @@ def print_view_get(request, pk):
             "verify_url": verify_url,
         },
     )
+
+
+# A sample that does not exist, with every optional detail filled in, so each option of a
+# template shows what it does. Never stored, never hashed and never signed.
+SPECIMEN = {
+    "sample_no": "SPECIMEN", "certificate_version": 1,
+    "product_name": "Example Tablets 500 mg", "product_code": "EX-500",
+    "dosage_form": "Film-coated tablet", "strength": "500 mg",
+    "batch_no": "EX-0001", "reference": "", "section": "Example section",
+    "internal_batch_id": "BATCH-000001", "manufacturing_site": "Example site, Unit 1",
+    "manufacturing_date": "2026-01-10", "expiry_date": "2028-01-09", "past_expiry": "",
+    "spec_version": 1, "quantity": "60 tablets", "received_from": "Production",
+    "analysis_started": "2026-01-12T09:00:00", "analysis_completed": "2026-01-13T15:00:00",
+    "storage_condition": "Store below 30 °C, protected from light and moisture.",
+    "tests": [
+        {"name": "Description", "method": "In-house", "limit_text": "White, round, film-coated tablets",
+         "value": "Complies", "unit": "", "outcome": "PASS"},
+        {"name": "Identification (HPLC)", "method": "USP", "limit_text": "Retention time matches the standard",
+         "value": "Complies", "unit": "", "outcome": "PASS"},
+        {"name": "Average weight", "method": "BP", "limit_text": "646 – 714 mg", "value": "681.4", "unit": "mg",
+         "outcome": "PASS"},
+        {"name": "Dissolution (30 min)", "method": "USP", "limit_text": "Not less than 80% (Q)", "value": "94",
+         "unit": "%", "outcome": "PASS"},
+        {"name": "Assay", "method": "In-house", "limit_text": "95.0 – 105.0% of label claim", "value": "99.6",
+         "unit": "%", "outcome": "PASS"},
+    ],
+    "retests": [], "investigations": [], "overall": "COMPLIES",
+}
+
+
+def specimen_html(request, layout: dict) -> str:
+    """
+    A certificate that does not exist, laid out as `layout` says, so a template can be seen before
+    any certificate uses it. The same page a printed copy is, on today's letterhead, with the default
+    workflow's signature lines, but marked SPECIMEN, with made-up details and no QR code or integrity
+    hash, so it can never pass for a certificate.
+    """
+    cfg = LabConfig.get()
+    # In step with the made-up dates above: received before the analysis, issued after it.
+    received = timezone.make_aware(datetime(2026, 1, 11, 9, 30))
+    issued = timezone.make_aware(datetime(2026, 1, 14, 11, 0))
+    workflow = Workflow.default()
+    version = workflow.current_version() if workflow else None
+    stages = list(version.stages.all()) if version else []
+    blank = {"name_snapshot": "Name of signatory", "signed_at": issued}
+    chain = [{"title": "Analysed by", "holder": "", "signature": blank}]
+    chain += [{"title": s.signature_title, "holder": s.holder_title, "signature": blank} for s in stages]
+    return render_to_string("certificates/coa.html", {
+        "preview": True,
+        "c": {**SPECIMEN, "layout": layout},
+        "lh": cfg,
+        "received_on": received,
+        "issued_on": issued,
+        "hour12": hour12(),
+        "logo": _logo_data_uri(None, cfg),
+        "copy_number": 1,
+        "is_original": True,
+        "chain": chain,
+    }, request=request)
 
 
 @api_view(["GET"])

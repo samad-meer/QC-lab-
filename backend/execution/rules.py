@@ -23,6 +23,8 @@ from .models import (
     ChecklistResponse,
     ReceiptCompletion,
     ResponseType,
+    ResultMark,
+    ResultReview,
     SampleHold,
     Waiver,
 )
@@ -336,7 +338,7 @@ def _blockers_for(sample, step: Step, user) -> list[Blocker]:
                 f"“{stage.name}” has been handed to {waiting.to_user.display_name()} — waiting for them to accept.",
             ))
         else:
-            out.append(Blocker("TAKE_FIRST", f"“{stage.name}” must be taken before anyone works on it — choose “Take this stage”."))
+            out.append(Blocker("TAKE_FIRST", f"“{stage.name}” must be taken before anyone works on it — choose “Take this review”."))
     return out
 
 
@@ -383,8 +385,59 @@ def completion_blockers(sample, step: Step, attempt: int) -> list[Blocker]:
                 "directly — investigate it, then request a retest; once someone else authorizes it, enter the "
                 "retest.",
             ))
+    if step.stage is not None:
+        out += result_blockers(sample, step, attempt)
     if not step.is_receipt:
         out += [Blocker("QUALITY_OPEN", message) for message in release_blockers(sample)]
+    return out
+
+
+# --- each result, stage by stage ----------------------------------------
+
+def certificate_of(sample, attempt: int):
+    """The certificate a review stage of this attempt reviews: the version the attempt built."""
+    return sample.certificates.filter(version=attempt).first()
+
+
+def result_lines(cert) -> list[dict]:
+    """The results the certificate carries, in its order, as frozen when the analyst signed."""
+    return list((cert.content or {}).get("tests", [])) if cert is not None else []
+
+
+def current_marks(cert, stage_key: str | None = None) -> dict[tuple[str, int], ResultReview]:
+    """The marks standing now on a certificate's results, by (stage, line)."""
+    if cert is None:
+        return {}
+    marks = ResultReview.objects.filter(certificate=cert, replaced_at__isnull=True).select_related("marked_by")
+    if stage_key is not None:
+        marks = marks.filter(stage=stage_key)
+    return {(m.stage, m.line): m for m in marks}
+
+
+def result_blockers(sample, step: Step, attempt: int) -> list[Blocker]:
+    """A result still queried at this stage stops its signature; so does one not checked, where the stage asks."""
+    cert = certificate_of(sample, attempt)
+    lines = result_lines(cert)
+    if not lines:
+        return []
+    marks = current_marks(cert, step.key)
+    out = []
+    for i, line in enumerate(lines):
+        mark = marks.get((step.key, i))
+        if mark is not None and mark.mark == ResultMark.QUERY:
+            out.append(Blocker(
+                "RESULT_QUERIED",
+                f"“{line['name']}” is queried at this review level: “{mark.remark}”. Mark it checked once the query is "
+                "answered, or send the work back.",
+            ))
+    if step.stage.check_each_result:
+        unchecked = [line["name"] for i, line in enumerate(lines) if (step.key, i) not in marks]
+        if unchecked:
+            shown = ", ".join(unchecked[:5]) + (f" and {len(unchecked) - 5} more" if len(unchecked) > 5 else "")
+            out.append(Blocker(
+                "RESULTS_UNCHECKED",
+                f"{len(unchecked)} of {len(lines)} results not yet checked at this review level: {shown}.",
+            ))
     return out
 
 
@@ -438,7 +491,7 @@ def require_can_complete(sample, step: Step, user, attempt: int, audit: bool = T
                 "A waiver and the completion it lets through never come from the same person."
             )
         raise ExecutionError(
-            "You waived a requirement at this stage, so someone else must sign it. "
+            "You waived a requirement at this review level, so someone else must sign it. "
             "A waiver and the signature it lets through never come from the same person."
         )
 

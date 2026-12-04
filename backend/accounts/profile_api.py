@@ -3,7 +3,9 @@ Self-service: what a person may change about themselves.
 
 An administrator owns identity and access — name, employee number,
 designation, joining date, role, sections, the password, and whether the
-account is active. A user owns only their photograph and contact details.
+account is active. A user owns only their name, photograph and contact
+details, and changes them only if their role holds profile.edit. Their own password
+is always theirs to change (accounts/views.py :: change_password).
 """
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404
@@ -13,6 +15,7 @@ from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
 from audit.services import record
+from .authz import has_perm
 from .models import User
 from .photos import PhotoError, clean_photo
 from .serializers import ProfileSerializer
@@ -22,6 +25,17 @@ def _bad(msg):
     return Response({"detail": msg}, status=status.HTTP_400_BAD_REQUEST)
 
 
+EDIT = "profile.edit"
+
+
+def _not_yours_to_edit():
+    return Response(
+        {"detail": "Your role cannot change your profile. Ask an administrator for "
+                   "“Edit their own profile”, or to change your name, phone or email for you."},
+        status=status.HTTP_403_FORBIDDEN,
+    )
+
+
 @api_view(["GET", "PATCH"])
 def profile(request):
     """The signed-in user's own record."""
@@ -29,6 +43,8 @@ def profile(request):
 
     if request.method == "GET":
         return Response(ProfileSerializer(user).data)
+    if not has_perm(user, EDIT):
+        return _not_yours_to_edit()
 
     # Refuse admin-owned fields outright rather than ignoring them: a caller
     # that thinks it set its own joining date should be told it did not.
@@ -40,22 +56,24 @@ def profile(request):
             f"{', '.join(forbidden)} can only be changed by an administrator."
         )
 
-    changed = {}
-    for field in User.SELF_EDITABLE_FIELDS:
-        if field in request.data:
-            value = (request.data.get(field) or "").strip()
-            if getattr(user, field) != value:
-                changed[field] = value
-                setattr(user, field, value)
-    if "email" in request.data:
-        value = (request.data.get("email") or "").strip()
-        if user.email != value:
-            changed["email"] = value
-            user.email = value
+    wanted = {
+        field: (request.data.get(field) or "").strip()
+        for field in User.SELF_EDITABLE_FIELDS + ("email",)
+        if field in request.data
+    }
+    if "first_name" in wanted and not wanted["first_name"]:
+        return _bad("Your first name cannot be blank.")
+    for field in ("first_name", "last_name"):
+        if len(wanted.get(field, "")) > User._meta.get_field(field).max_length:
+            return _bad(f"Your {field.replace('_', ' ')} is too long.")
 
+    changed = {f: v for f, v in wanted.items() if getattr(user, f) != v}
     if changed:
+        was = {f: getattr(user, f) or "—" for f in changed}
+        for field, value in changed.items():
+            setattr(user, field, value)
         user.save(update_fields=list(changed))
-        record(user, "PROFILE_UPDATED", "user", user.username, **changed)
+        record(user, "PROFILE_UPDATED", "user", user.username, was=was, **changed)
     return Response(ProfileSerializer(user).data)
 
 
@@ -63,6 +81,8 @@ def profile(request):
 @parser_classes([MultiPartParser])
 def profile_photo(request):
     user = request.user
+    if not has_perm(user, EDIT):
+        return _not_yours_to_edit()
 
     if request.method == "DELETE":
         if not user.photo:

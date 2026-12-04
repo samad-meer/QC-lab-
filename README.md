@@ -21,7 +21,7 @@ requires, controlled printing, QR verification, and a full audit trail.
   on the right. In `DEBUG`, one-click demo accounts appear (never in production —
   the backend only sends them when `DEBUG` is on).
 - **Journey stepper** on every sample and certificate: Received → Tested →
-  *the review stages of its product's workflow* → Printed, with every
+  *the review levels of its product's workflow* → Printed, with every
   signature step marked.
 - **Role-aware navigation** with a live count of what is waiting for *you*,
   from `/api/summary/`.
@@ -152,7 +152,7 @@ Vitamin C — *Short release* (Approved, 2); Ibuprofen — *Extended review*
 Front desk registers → system issues sample number (never reused) and binds
 the product's specification and review workflow → analyst's worklist →
 results entered, pass/fail decided by the system → analyst signs (password
-re-entry) → content frozen + SHA-256 hashed → each review stage of the
+re-entry) → content frozen + SHA-256 hashed → each review level of the
 workflow, in order: its role signs, or sends the work back with a comment →
 the last signature releases the certificate → print (copy 1 = original, then
 numbered duplicates, every print recorded) → QR on the COA opens a public
@@ -190,8 +190,8 @@ uses the default.
 ## Inside each step: checklists, files, handovers (`backend/execution/`)
 
 Every step of a workflow — the front desk's receipt checks, the analyst's
-testing and each review stage — can carry its own requirements, set on the Workflows screen and versioned
-with the stages (a change is a new version; samples keep the requirements
+testing and each review level — can carry its own requirements, set on the Workflows screen and versioned
+with the review levels (a change is a new version; samples keep the requirements
 they were registered under).
 
 - **Receipt checks.** What the front desk checks when a sample arrives (seal,
@@ -235,6 +235,18 @@ they were registered under).
   sign that stage, and an analyst cannot waive their own testing's.
 - **Notes and feedback**, threaded, per step. Never edited or deleted — an
   amendment is a new wording, with the earlier ones shown beneath it.
+- **Each result at each review level** (the review screen). At each review level the
+  reviewer marks every result of the certificate checked, or queries it with a
+  remark; a column per level shows who marked what and when, so the lab head
+  reads the AM / DM's and QA's marks before signing. A query holds that level's
+  signature until the result is marked checked, and a level can be set on the
+  Workflows screen to need every result checked before it is signed. A changed
+  mark needs a reason and keeps the earlier one; the analyst is told of a query
+  and still reads it after a send-back.
+- **All checklist answers** sit side by side on the review screen, each with who
+  gave it and when; and for a sample from a batch, **the batch record**: each QC
+  stage with where it stands, who signed its columns and rows, QA's pass or fail
+  with remarks and every value out of limit, its whole record opening in place.
 - **My tasks** (`/tasks`) lists everything waiting on the signed-in person —
   handovers to accept, returned work with the reviewer's reason, testing and
   what each sample still needs, reviews, retests to decide, declined work to
@@ -829,7 +841,12 @@ Every signed-in user has **My account** (`/profile`, reached from the top bar).
 
 Who owns what: an **administrator** sets employee ID, designation, date of
 joining, role, sections, a temporary password, and whether the account is active.
-The **user** owns their photo, contact details and password.
+The **user** owns their password, and their name, photo and contact details when the
+administrator gives their role **Edit their own profile** (`profile.edit`) on the
+Roles screen. Only the System administrator starts with it; without it My account
+shows the name, photo, phone and email read-only, and an administrator changes the
+name, phone and email on the Users screen. A rename is logged with the old name, and
+a signed certificate keeps the name it was signed with.
 
 Photos are validated by decoding (not by file extension), re-encoded to a
 512×512 JPEG — which strips EXIF, including GPS — and served from an
@@ -964,7 +981,7 @@ A full run takes about 3 minutes. Do not start two at once: they share a test
 database, and the second one replaces it.
 
 The tests cover the full journey, the three rules, workflows with one and
-with several review stages (order, roles, send-back from any stage, stale
+with several review levels (order, roles, send-back from any level, stale
 screens, versioning), OOS blocking, send-back/versioning, print numbering,
 access control, the concurrency/rounding regressions listed below, and the
 step requirements: receipt checks, checklists and conformance, attempts, file checks and

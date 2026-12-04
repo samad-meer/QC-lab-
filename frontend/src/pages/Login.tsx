@@ -10,7 +10,7 @@ import { useTheme } from "../theme";
 const JOURNEY = [
   ["Received", "The front desk records what arrived and assigns a trained analyst"],
   ["Tested", "Results entered against the stored limits — pass or fail decided automatically"],
-  ["Reviewed", "The product's own review stages, in order — one signature or several"],
+  ["Reviewed", "The product's own review levels, in order — one signature or several"],
   ["Released", "The last signature releases the certificate"],
   ["Printed", "Original once, then numbered duplicates — every copy recorded"],
 ];
@@ -227,7 +227,7 @@ export default function Login() {
 
           {demoLogins.length > 0 && (
             <div className="demo-panel">
-              <div className="demo-head">Demo accounts — development only</div>
+              <div className="demo-head">Demo accounts, in the order the work flows — development only</div>
               <div className="demo-grid">
                 {demoLogins.map((d, i) => (
                   <button
@@ -242,6 +242,7 @@ export default function Login() {
                     </span>
                     <span style={{ minWidth: 0 }}>
                       <b>{d.role}</b>
+                      {d.about && <span className="demo-about">{d.about}</span>}
                       <span>{d.username}</span>
                     </span>
                   </button>

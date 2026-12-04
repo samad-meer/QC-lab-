@@ -27,6 +27,7 @@ interface StageDraft {
   holder_title: string;
   role_id: number | "";
   requires_acceptance: boolean;
+  check_each_result: boolean;
   checklist: ChecklistDraft[];
 }
 
@@ -46,6 +47,7 @@ function toDraft(stages: WorkflowAdminStage[]): StageDraft[] {
     holder_title: s.holder_title,
     role_id: s.role_id,
     requires_acceptance: s.requires_acceptance ?? false,
+    check_each_result: s.check_each_result ?? false,
     checklist: toChecklistDraft(s.checklist ?? []),
   }));
 }
@@ -58,12 +60,13 @@ function toTestingDraft(testing: StepConfig | undefined): TestingDraft {
 }
 
 function toPayload(draft: StageDraft[]) {
-  return draft.map(({ name, signature_title, holder_title, role_id, requires_acceptance, checklist }) => ({
+  return draft.map(({ name, signature_title, holder_title, role_id, requires_acceptance, check_each_result, checklist }) => ({
     name: name.trim(),
     signature_title: signature_title.trim(),
     holder_title: holder_title.trim(),
     role_id,
     requires_acceptance,
+    check_each_result,
     checklist: checklistPayload(checklist),
   }));
 }
@@ -91,10 +94,11 @@ function sameStages(
   );
 }
 
-function requirementsText(checklist: { length: number }, acceptance?: boolean) {
+function requirementsText(checklist: { length: number }, acceptance?: boolean, eachResult?: boolean) {
   const parts = [];
   if (checklist.length) parts.push(`${checklist.length} check${checklist.length === 1 ? "" : "s"}`);
   if (acceptance) parts.push("must be accepted");
+  if (eachResult) parts.push("every result checked");
   return parts.join(" · ");
 }
 
@@ -105,7 +109,7 @@ function previewStages(draft: StageDraft[], roles: WorkflowRole[]): WorkflowStag
     return {
       order: i + 1,
       code: String(d.key),
-      name: d.name || `Stage ${i + 1}`,
+      name: d.name || `Level ${i + 1}`,
       signature_title: d.signature_title,
       holder_title: d.holder_title,
       holder: d.holder_title || role?.name || "—",
@@ -147,7 +151,7 @@ function NewWorkflowModal({
         certificate: { show_retests: from?.certificate.show_retests ?? false },
         reason: from ? `Started as a copy of ${from.name}` : "",
       });
-      toast("ok", `Workflow “${name}” created`, "Now set its stages and choose the products that use it.");
+      toast("ok", `Workflow “${name}” created`, "Now set its review levels and choose the products that use it.");
       onDone(created);
       onClose();
     } catch (err) {
@@ -161,7 +165,7 @@ function NewWorkflowModal({
       <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
         <h3>New review workflow</h3>
         <p className="modal-sub">
-          It starts with the same stages as {from ? `“${from.name}”` : "the default"} (
+          It starts with the same review levels as {from ? `“${from.name}”` : "the default"} (
           {from ? chainText(from.stages) : "—"}). Change them on the next screen.
         </p>
         <label className="field">
@@ -208,7 +212,7 @@ function HistoryModal({ workflow, onClose }: { workflow: WorkflowAdmin; onClose:
       >
         <h3>Version history — {workflow.name}</h3>
         <p className="modal-sub">
-          Every set of stages this workflow has had. Each sample keeps the version it was
+          Every set of review levels this workflow has had. Each sample keeps the version it was
           registered under, so what any certificate had to carry is always answerable.
         </p>
         {rows === null ? (
@@ -217,7 +221,7 @@ function HistoryModal({ workflow, onClose }: { workflow: WorkflowAdmin; onClose:
           <div className="table-wrap" style={{ maxHeight: 400, overflowY: "auto" }}>
             <table className="grid">
               <thead>
-                <tr><th>Version</th><th>Stages</th><th>Saved</th><th>Reason</th><th>Samples</th></tr>
+                <tr><th>Version</th><th>Review levels</th><th>Saved</th><th>Reason</th><th>Samples</th></tr>
               </thead>
               <tbody>
                 {rows.map((v) => (
@@ -238,8 +242,8 @@ function HistoryModal({ workflow, onClose }: { workflow: WorkflowAdmin; onClose:
                       {v.stages.map((s) => (
                         <div key={s.order}>
                           {s.order}. {s.name} <span className="cell-sub">· {s.role_name}</span>
-                          {requirementsText(s.checklist ?? [], s.requires_acceptance) && (
-                            <span className="cell-sub"> · {requirementsText(s.checklist ?? [], s.requires_acceptance)}</span>
+                          {requirementsText(s.checklist ?? [], s.requires_acceptance, s.check_each_result) && (
+                            <span className="cell-sub"> · {requirementsText(s.checklist ?? [], s.requires_acceptance, s.check_each_result)}</span>
                           )}
                         </div>
                       ))}
@@ -346,7 +350,7 @@ export default function Workflows() {
   const add = () =>
     setDraft((prev) => [
       ...prev,
-      { key: nextKey++, name: "", signature_title: "", holder_title: "", role_id: "", requires_acceptance: false, checklist: [] },
+      { key: nextKey++, name: "", signature_title: "", holder_title: "", role_id: "", requires_acceptance: false, check_each_result: true, checklist: [] },
     ]);
 
   const run = async (action: () => Promise<unknown>, ok: string, sub?: string) => {
@@ -414,10 +418,11 @@ export default function Workflows() {
       <div className="page-head">
         <h1>Review workflows</h1>
         <p className="sub">
-          After the analyst signs, a certificate goes through the review stages of its product’s
+          After the analyst signs, a certificate goes through the review levels of its product’s
           workflow, in order — the last signature releases it. Some products need one review, some
           need several. Changing a workflow saves a new version: samples already registered keep
-          the stages they started with.
+          the review levels they started with. (These are not a product’s QC stages: those are
+          the steps of a batch on the production floor.)
         </p>
       </div>
 
@@ -566,7 +571,7 @@ export default function Workflows() {
                       <div className="stage-num">{i + 1}</div>
                       <div className="stage-fields">
                         <label className="field">
-                          Stage name
+                          Review level name
                           <input
                             value={d.name}
                             onChange={(e) => edit(d.key, { name: e.target.value })}
@@ -613,6 +618,14 @@ export default function Workflows() {
                             />
                             Must be taken, or accepted when assigned, before anyone signs it
                           </label>
+                          <label className="cl-flag">
+                            <input
+                              type="checkbox"
+                              checked={d.check_each_result}
+                              onChange={(e) => edit(d.key, { check_each_result: e.target.checked })}
+                            />
+                            Every result must be marked checked here before it is signed (a result queried here always holds the signature)
+                          </label>
                           <details className="cl-details" open={d.checklist.length > 0}>
                             <summary>Checklist and required documents ({d.checklist.length})</summary>
                             <ChecklistEditor
@@ -637,11 +650,11 @@ export default function Workflows() {
                       </div>
                       <div className="stage-tools">
                         <button className="icon-btn" disabled={i === 0} onClick={() => move(i, -1)}
-                          aria-label={`Move stage ${i + 1} up`} title="Move up">↑</button>
+                          aria-label={`Move review level ${i + 1} up`} title="Move up">↑</button>
                         <button className="icon-btn" disabled={i === draft.length - 1} onClick={() => move(i, 1)}
-                          aria-label={`Move stage ${i + 1} down`} title="Move down">↓</button>
+                          aria-label={`Move review level ${i + 1} down`} title="Move down">↓</button>
                         <button className="icon-btn danger" disabled={draft.length === 1} onClick={() => remove(d.key)}
-                          aria-label={`Remove stage ${i + 1}`} title="Remove stage">✕</button>
+                          aria-label={`Remove review level ${i + 1}`} title="Remove review level">✕</button>
                       </div>
                     </div>
                   );
@@ -649,11 +662,11 @@ export default function Workflows() {
               </div>
               <div className="actions-bar" style={{ margin: "12px 0 16px" }}>
                 <button className="ghost small" disabled={draft.length >= data.max_stages} onClick={add}>
-                  + Add stage
+                  + Add review level
                 </button>
                 <span style={{ fontSize: 12.5, color: "var(--ink-3)" }}>
-                  The last stage releases the certificate. Every signature must come from a different
-                  person — a role on two stages needs two people.
+                  The last review level releases the certificate. Every signature must come from a different
+                  person — a role on two levels needs two people.
                 </span>
               </div>
 
@@ -696,7 +709,7 @@ export default function Workflows() {
                 <div style={{ display: "grid", gap: 12 }}>
                   {incomplete >= 0 && (
                     <Message kind="info">
-                      Stage {incomplete + 1} needs a name, a signature title and a role before it can be saved.
+                      Review level {incomplete + 1} needs a name, a signature title and a role before it can be saved.
                     </Message>
                   )}
                   {unlabelled && (

@@ -20,9 +20,12 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
 from accounts.authz import RequiresPermission, has_perm, overrides
+from accounts.models import LabConfig
 from accounts.passwords import confirm_password
 from audit.services import record
 from batches.stages import test_tracks
+from certificates.services import LETTERHEAD
+from certificates.views import specimen_html
 from labrecords.models import Method
 from labrecords.services import method_problems
 from lims.evaluation import ResultValueError, decimals_of, parse_numeric
@@ -497,9 +500,14 @@ def _clean_certificate_template(data: dict) -> dict:
 @api_view(["GET", "POST"])
 def certificate_templates(request):
     if request.method == "GET":
+        cfg = LabConfig.get()
         return paginated(request, CertificateTemplate.objects.all(),
                          lambda rows: [_certificate_template_payload(t) for t in rows],
-                         can_manage=has_perm(request.user, "template.manage"))
+                         can_manage=has_perm(request.user, "template.manage"),
+                         # Every template prints under the one letterhead in Settings: the form shows it,
+                         # and links there for whoever may change it.
+                         letterhead={field: getattr(cfg, field) for field in LETTERHEAD},
+                         can_edit_letterhead=has_perm(request.user, "config.manage"))
     if not has_perm(request.user, "template.manage"):
         return _denied("You do not have permission to manage certificate templates.")
     try:
@@ -513,6 +521,21 @@ def certificate_templates(request):
     template = CertificateTemplate.objects.create(**fields)
     record(request.user, "CERT_TEMPLATE_CREATED", "certificate template", template.name)
     return Response(_certificate_template_payload(template), status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+@permission_classes([CanManageTemplates])
+def certificate_template_preview(request):
+    """
+    A specimen certificate in the layout given: a saved template's, or the edit form's before it is
+    saved. Nothing is stored and nothing is recorded: it shows a layout, and is not a record.
+    """
+    try:
+        fields = _clean_certificate_template({k: v for k, v in request.data.items() if k != "name"})
+    except ValueError as e:
+        return _bad(str(e))
+    layout = CertificateTemplate(**fields).layout()  # never saved: only its layout is wanted
+    return Response({"html": specimen_html(request, layout)})
 
 
 @api_view(["PATCH", "DELETE"])

@@ -3,10 +3,12 @@ import type { FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ApiError, apiGet, apiPost } from "../api";
 import type { FieldErrors } from "../api";
+import { useAuth } from "../auth";
 import StepPanel from "../components/execution/StepPanel";
 import { useExecution } from "../components/execution/useExecution";
 import Field from "../components/Field";
 import { Message } from "../components/Feedback";
+import LineIcon from "../components/LineIcon";
 import ListCard from "../components/list/ListCard";
 import SampleFilters, { useSampleFilters } from "../components/SampleFilters";
 import SampleTable from "../components/SampleTable";
@@ -97,6 +99,7 @@ function ReceiptChecks({
 
 export default function FrontDesk() {
   const toast = useToast();
+  const seesAll = useAuth().can("sample.view.all");
   const [sections, setSections] = useState<Section[]>([]);
   // Who samples come from, kept by an administrator so a name is never typed three ways.
   const [sources, setSources] = useState<SampleSource[] | null>(null);
@@ -305,12 +308,19 @@ export default function FrontDesk() {
 
   return (
     <>
-      <div className="page-head">
-        <h1>Receive a sample</h1>
-        <p className="sub">
-          Record what arrived, choose the section, and assign the analyst. The system issues the
-          sample number — it can never be repeated or reused.
-        </p>
+      <div className="page-head page-head-split">
+        <div>
+          <h1>Receive a sample</h1>
+          <p className="sub">
+            Record what arrived, choose the section, and assign the analyst. The system issues the
+            sample number — it can never be repeated or reused.
+          </p>
+        </div>
+        {seesAll && (
+          <div className="page-head-aside">
+            <Link to="/samples" className="btn-link"><LineIcon name="list" size={15} /> All samples</Link>
+          </div>
+        )}
       </div>
 
       <div className="card">

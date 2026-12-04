@@ -35,7 +35,8 @@ def _chain_text(cleaned, testing=None, receipt=None, certificate=None) -> str:
     """“Checked (Checker, 3 checks) → Approved (Lab head)” — for the audit trail."""
     def extras(d):
         out = [f"{len(d['checklist'])} check{'s' if len(d['checklist']) != 1 else ''}"] if d["checklist"] else []
-        return out + (["must be accepted"] if d.get("requires_acceptance") else [])
+        out += ["must be accepted"] if d.get("requires_acceptance") else []
+        return out + (["every result checked"] if d.get("check_each_result") else [])
 
     chain = " → ".join(
         f"{s['name']} ({', '.join([s['role'].name] + extras(s))})" for s in cleaned
@@ -106,9 +107,9 @@ def _roles_payload() -> list[dict]:
 def _clean_stages(raw, actor) -> list[dict]:
     """Validate the stage list from the editor. Raises ValueError with a readable message."""
     if not isinstance(raw, list) or not raw:
-        raise ValueError("A workflow needs at least one review stage after the analyst.")
+        raise ValueError("A workflow needs at least one review level after the analyst.")
     if len(raw) > MAX_STAGES:
-        raise ValueError(f"A workflow can have at most {MAX_STAGES} review stages.")
+        raise ValueError(f"A workflow can have at most {MAX_STAGES} review levels.")
 
     def _int(value):
         try:
@@ -120,21 +121,21 @@ def _clean_stages(raw, actor) -> list[dict]:
     cleaned, taken = [], set()
     for i, s in enumerate(raw, start=1):
         if not isinstance(s, dict):
-            raise ValueError(f"Stage {i} is not valid.")
+            raise ValueError(f"Review level {i} is not valid.")
         name = (s.get("name") or "").strip()
         title = (s.get("signature_title") or "").strip()
         holder = (s.get("holder_title") or "").strip()
         if not name:
-            raise ValueError(f"Stage {i} needs a name, e.g. “Checked”.")
+            raise ValueError(f"Review level {i} needs a name, e.g. “Checked”.")
         if not title:
-            raise ValueError(f"Stage {i} ({name}) needs a signature title, e.g. “Checked by”.")
+            raise ValueError(f"Review level {i} ({name}) needs a signature title, e.g. “Checked by”.")
         if max(len(name), len(title), len(holder)) > FIELD_MAX:
-            raise ValueError(f"Stage {i} ({name}): keep each text under {FIELD_MAX} characters.")
+            raise ValueError(f"Review level {i} ({name}): keep each text under {FIELD_MAX} characters.")
         role = roles.get(_int(s.get("role_id")))
         if role is None:
-            raise ValueError(f"Choose who signs stage {i} ({name}).")
+            raise ValueError(f"Choose who signs review level {i} ({name}).")
         if not role.is_active:
-            raise ValueError(f"The {role.name} role is inactive and cannot sign stage {i}.")
+            raise ValueError(f"The {role.name} role is inactive and cannot sign review level {i}.")
         # Mirrors "you cannot add permissions to a role you hold": an
         # administrator must not be able to make themselves a signer.
         if actor.role_id == role.id:
@@ -146,7 +147,8 @@ def _clean_stages(raw, actor) -> list[dict]:
         cleaned.append({"order": i, "code": code, "name": name, "signature_title": title,
                         "holder_title": holder, "role": role,
                         "requires_acceptance": bool(s.get("requires_acceptance", False)),
-                        "checklist": clean_checklist(s.get("checklist"), f"Stage {i} ({name})")})
+                        "check_each_result": bool(s.get("check_each_result", False)),
+                        "checklist": clean_checklist(s.get("checklist"), f"Review level {i} ({name})")})
     return cleaned
 
 
@@ -195,13 +197,13 @@ def _same_stages(version, cleaned, testing, receipt, certificate) -> bool:
     if version.coa_show_retests != certificate["show_retests"]:
         return False
     current = [
-        (s.name, s.signature_title, s.holder_title, s.role_id, s.requires_acceptance,
+        (s.name, s.signature_title, s.holder_title, s.role_id, s.requires_acceptance, s.check_each_result,
          signature([item_config(i) for i in items_of(version, s)]))
         for s in version.stages.all()
     ]
     wanted = [
         (s["name"], s["signature_title"], s["holder_title"], s["role"].id, s["requires_acceptance"],
-         signature(s["checklist"]))
+         s["check_each_result"], signature(s["checklist"]))
         for s in cleaned
     ]
     return current == wanted

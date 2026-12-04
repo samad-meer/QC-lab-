@@ -171,7 +171,7 @@ const body = [
       ["**Open the batch** — click its row.",
         "Expect: Bulking and Compression are listed with their steps, check points and sign-off columns, each marked “Not assigned: anyone who fills batch records can do it”. There is a **Print** group with Label and Batch record."],
       ["**Production can see it** — `prod.operator`, in another window. Open Batches.",
-        "Expect: `TEST-B001` is listed. The menu has no All samples: production sees batches, not the lab's samples."],
+        "Expect: `TEST-B001` is listed. The menu has no Samples: production sees batches, not the lab's samples."],
     ]),
 
   ...part("Part 3 — Production fills the batch record",
@@ -218,7 +218,7 @@ const body = [
   ...part("Part 4 — Receive the sample",
     "The front desk records the release sample of `TEST-B001`. The sample is tested against the specification now in force. The front desk assigns it to an analyst trained for the section.",
     [
-      ["**Register it** — `frontdesk`. Open **Receive samples** and fill in:",
+      ["**Register it** — `frontdesk`. Open **Samples**, choose **Receive a sample** and fill in:",
         "Section General Formulation, product `TST-500`, from a batch, batch `TEST-B001`.",
         "Quantity `60 tablets`, received from Production, due date three days from today, analyst **Ahmed Raza**. Click Register.",
         "Expect: the batch details fill in automatically once the batch number matches. No QC stage is asked for, because the batch has no lab-tested stage. A sample number such as `GF-2026-0005` is issued."],

@@ -33,6 +33,7 @@ def stage_payload(stage) -> dict:
         "role_id": stage.role_id,
         "role_name": stage.role.name,
         "requires_acceptance": stage.requires_acceptance,
+        "check_each_result": stage.check_each_result,
     }
 
 

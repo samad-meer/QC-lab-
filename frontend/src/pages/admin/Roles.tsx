@@ -491,7 +491,7 @@ export default function Roles() {
                 </div>
                 <div style={{ fontSize: 13.5, color: "var(--ink-2)" }}>
                   {selected.review_stages.length === 0 ? (
-                    <>This role signs no review stage.</>
+                    <>This role signs no review level.</>
                   ) : (
                     <ul style={{ margin: "0 0 6px", paddingLeft: 18, display: "grid", gap: 4 }}>
                       {selected.review_stages.map((s) => (

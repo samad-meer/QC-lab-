@@ -41,6 +41,8 @@ Automated tests are supporting evidence. The OQ step is the validation evidence.
 | C10 | `batches/test_record_files.py` | 51, 52, 53, 54, 55 |
 | C11 | `batches/test_tables_formulas.py` (TableTemplateTests, TableFillingTests, RowSigningTests, TableLibraryTests) | 63, 64, 65, 68 |
 | C12 | `batches/test_tables_formulas.py` (FormulaTests, TableTemplateTests, TableFillingTests) | 66, 67 |
+| C13 | `execution/test_result_review.py` (ResultReviewTests) | 70, 71 |
+| C14 | `execution/test_result_review.py` (ReviewerReadsEverythingTests) | 72 |
 | D1 | `accounts/tests.py` | 1 |
 | D2 | `accounts/test_sign_in.py` | 1, 2 |
 | D3 | `accounts/test_sign_in.py` | 3 |
@@ -52,6 +54,7 @@ Automated tests are supporting evidence. The OQ step is the validation evidence.
 | D9 | None | IQ 21, PQ 8 |
 | D10 | `accounts/test_sign_in.py` (proxy) | IQ 14, IQ 15 |
 | D11 | `accounts/test_sign_in_access.py` | 41, 42, 43 |
+| D12 | `accounts/test_profile_edit.py` | 73 |
 | Q1 | `reports/tests.py`, `reports/test_fixes.py` | 37 |
 | Q2 | `reports/tests.py` | 38 |
 | Q3 | `reports/tests.py`, `reports/test_fixes.py` | 39 |

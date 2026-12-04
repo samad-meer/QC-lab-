@@ -73,6 +73,23 @@ def change_password(request):
     return Response(UserSerializer(user).data)
 
 
+# The demo accounts in the order the work passes through the lab: the administrator
+# who sets it up, the front desk who receives the sample, the analysts, each review
+# stage, then production's batch records. Each with one line on what it does.
+DEMO_LOGINS = [
+    ("sysadmin", "Sets up users, products, workflows"),
+    ("frontdesk", "Receives samples, assigns analyst"),
+    ("analyst.gf", "Tests GF + Nutra samples"),
+    ("analyst.gf2", "GF + Nutra; does retests"),
+    ("analyst.api", "Tests API samples"),
+    ("checker", "First review of results"),
+    ("qa.officer", "QA review; signs batch records"),
+    ("labhead", "Approves; releases certificate"),
+    ("prod.operator", "Fills batch records (Done by)"),
+    ("prod.officer", "Starts batches (Checked by)"),
+]
+
+
 @api_view(["GET"])
 @permission_classes([AllowAny])
 def config(request):
@@ -83,13 +100,15 @@ def config(request):
     cfg = LabConfig.get()
     demo_logins = []
     if settings.DEBUG:
+        found = {
+            u.username: u
+            for u in User.objects.select_related("role").filter(
+                username__in=[name for name, _ in DEMO_LOGINS], is_active=True, role__is_active=True)
+        }
         demo_logins = [
-            {"username": u.username, "name": u.display_name(), "role": u.role.name}
-            for u in User.objects.select_related("role")
-            .filter(username__in=["frontdesk", "analyst.gf", "analyst.gf2", "analyst.api", "checker",
-                                  "qa.officer", "labhead", "prod.operator", "prod.officer", "sysadmin"],
-                    is_active=True, role__is_active=True)
-            .order_by("role__name")
+            {"username": name, "name": found[name].display_name(), "role": found[name].role.name, "about": about}
+            for name, about in DEMO_LOGINS
+            if name in found
         ]
     return Response(
         {

@@ -43,6 +43,7 @@ export type Permission =
   | "dashboard.trends"
   | "dashboard.workload"
   | "dashboard.equipment"
+  | "profile.edit"
   | LabRegisterView
   | `report.open.${ReportKey}`;
 
@@ -342,6 +343,8 @@ export interface DemoLogin {
   username: string;
   name: string;
   role: string;
+  /** One line on what the account does, for the sign-in page's demo list. */
+  about?: string;
 }
 
 export interface LabConfig extends LabTitles {
@@ -408,6 +411,8 @@ export interface WorkflowStage {
   role_name: string;
   /** Must someone take the stage (or accept it) before signing? */
   requires_acceptance?: boolean;
+  /** Must every result of the certificate be marked checked here before signing? */
+  check_each_result?: boolean;
 }
 
 /** A workflow as one version of it — what a sample is bound to. */
@@ -981,6 +986,37 @@ export interface Execution {
   retests: RetestView[];
   file_types: string[];
   max_upload_mb: number;
+  /** Each result as every review stage marked it; null until the analyst has signed. */
+  results_review: ResultsReview | null;
+}
+
+export type ResultMarkKind = "CHECKED" | "QUERY";
+
+/** One review stage's mark on one result: checked, or queried with a remark. Never edited: a change adds one. */
+export interface ResultMarkView {
+  id: number;
+  stage: string;
+  line: number;
+  mark: ResultMarkKind;
+  label: string;
+  remark: string;
+  by: PersonRef;
+  at: string;
+  current: boolean;
+  replaced_by: PersonRef | null;
+  replaced_at: string | null;
+  change_reason: string;
+}
+
+export interface ResultsReview {
+  certificate_version: number;
+  /** The version was sent back: these are its marks, kept for the analyst to read. */
+  sent_back: boolean;
+  lines: { line: number; name: string; method: string; unit: string; limit_text: string; value: string; outcome: string }[];
+  stages: { key: string; name: string; title: string; check_each_result: boolean }[];
+  marks: ResultMarkView[];
+  /** The stage this person may mark now, if any. */
+  can_mark: string | null;
 }
 
 export interface Candidate extends PersonRef {

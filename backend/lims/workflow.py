@@ -129,7 +129,7 @@ def stage_conflicts(role) -> list[dict]:
             found.append({
                 "a": f"stage:{stages[0].code}", "b": f"stage:{stages[1].code}",
                 "message": (
-                    f"Signs {len(stages)} stages of {name} — each certificate needs "
+                    f"Signs {len(stages)} review levels of {name} — each certificate needs "
                     f"{len(stages)} different people holding this role."
                 ),
             })
@@ -151,7 +151,7 @@ def stage_warnings(stages) -> list[str]:
             )
         if len(stages_of_role) > 1:
             warnings.append(
-                f"The {role.name} role signs {len(stages_of_role)} stages, so each certificate "
+                f"The {role.name} role signs {len(stages_of_role)} review levels, so each certificate "
                 f"needs {len(stages_of_role)} different people holding it."
             )
         if "cert.sign.analysed" in role.permissions():

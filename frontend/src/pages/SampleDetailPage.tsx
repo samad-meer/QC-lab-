@@ -720,7 +720,7 @@ export default function SampleDetailPage() {
               <br />
               {liveCert.awaiting_stage.order === liveCert.stages.length
                 ? "Yours is the last signature — it releases the certificate."
-                : `Next: ${liveCert.stages.find((s) => s.order === liveCert.awaiting_stage!.order + 1)?.holder ?? "the next stage"}.`}
+                : `Next: ${liveCert.stages.find((s) => s.order === liveCert.awaiting_stage!.order + 1)?.holder ?? "the next review level"}.`}
             </span>
           </div>
           <button className="primary big" onClick={() => navigate(`/samples/${sample.id}/review`)}>✎ Review and sign →</button>

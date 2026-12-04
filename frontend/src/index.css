@@ -1271,6 +1271,17 @@ button.icon-btn.small, button.icon-btn.danger { padding: 0; display: grid; place
 }
 .preview-note { padding: 28px 20px; text-align: center; color: var(--ink-2); font-size: 13.5px; }
 .modal .modal-sub { margin: 0; color: var(--ink-2); font-size: 13.5px; line-height: 1.5; }
+/* A certificate template's form: the Settings letterhead it prints under, as it prints, not editable here. */
+.coa-lh { border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); overflow: hidden; }
+.coa-lh-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--ink-3); }
+.coa-lh-head b { font-size: 12px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; color: var(--ink-2); }
+.coa-lh-head a { font-weight: 700; color: var(--brand); text-decoration: none; }
+.coa-lh-head a:hover { text-decoration: underline; }
+.coa-lh-body { display: flex; align-items: center; gap: 14px; padding: 10px 14px; font-family: Georgia, "Times New Roman", serif; color: var(--ink); }
+.coa-lh-body img { height: 44px; max-width: 90px; object-fit: contain; flex-shrink: 0; }
+.coa-lh-body > div { min-width: 0; display: grid; gap: 1px; font-size: 13px; }
+.coa-lh-body b { font-size: 14px; letter-spacing: 0.3px; }
+.coa-lh-body small { font-family: Arial, sans-serif; font-size: 11px; color: var(--ink-3); }
 .modal .actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 2px; }
 /* On a phone a dialog is as tall as the screen allows, and its buttons stay at the foot of it while a
    long form scrolls, so saving never means hunting for them. After the rules above, or they would win. */
@@ -1498,6 +1509,7 @@ button.primary:disabled {
 }
 .demo-btn b { display: block; font-weight: 750; font-size: 12.5px; line-height: 1.25; }
 .demo-btn span span { display: block; color: var(--ink-3); font-size: 11px; }
+.demo-btn span .demo-about { color: var(--ink-2); line-height: 1.3; margin: 1px 0; }
 .demo-avatar {
   width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
   display: grid; place-items: center; color: #ffffff; font-size: 11.5px; font-weight: 800;
@@ -3699,3 +3711,52 @@ a.lab-now-tile:focus-visible { outline: 2px solid var(--focus); outline-offset: 
 }
 .tlib-pick:hover, .tlib-pick:focus-visible { border-color: var(--brand); background: var(--brand-soft); }
 .tlib-pick b { font-size: 14px; color: var(--ink); }
+
+/* ---- Review screen: each result stage by stage, every stage's answers, the batch record ---- */
+.rrv-table th { white-space: normal; min-width: 150px; vertical-align: bottom; }
+.rrv-table th:first-child, .rrv-table th:nth-child(2) { min-width: 0; }
+.rrv-table th.rrv-mine { color: var(--brand); }
+.rrv-need { display: block; margin-top: 3px; font-size: 11px; font-weight: 600; color: var(--ink-3); letter-spacing: 0; text-transform: none; }
+.rrv-need.hot { color: var(--brand); }
+.rrv-table td { vertical-align: top; }
+.rrv-cell.rrv-mine { background: var(--brand-soft); }
+.rrv-value { font-family: var(--mono, ui-monospace, monospace); font-weight: 600; }
+.rrv-mark { display: grid; gap: 3px; justify-items: start; }
+.rrv-mark .stamp { font-size: 12px; }
+.rrv-remark { font-size: 12.5px; color: var(--ink-2); font-style: italic; }
+.rrv-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.rrv-hist { display: block; margin-top: 4px; font-size: 12px; }
+.rrv-earlier { margin: 4px 0 0; padding-left: 16px; font-size: 12px; display: grid; gap: 3px; }
+
+.sa-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.sa-stage { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; background: var(--surface-2); min-width: 0; }
+.sa-stage.now { border-color: var(--brand); }
+.sa-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.sa-who { font-size: 12.5px; margin: 4px 0 8px; color: var(--ink-2); }
+.sa-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sa-list li { display: grid; gap: 3px; padding-left: 10px; border-left: 3px solid var(--line); }
+.sa-list li.ok { border-left-color: var(--pass); }
+.sa-list li.bad { border-left-color: var(--fail); }
+.sa-list li.waived { border-left-color: var(--warn); }
+.sa-q { font-weight: 600; font-size: 13.5px; overflow-wrap: anywhere; }
+.sa-a { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; }
+
+.brp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.brp-stage { border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.brp-stage.this { border-color: var(--brand); }
+.brp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.brp-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; font-weight: 700; }
+.brp-sigs { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.brp-sigs li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.brp-sigs li.open .brp-col { color: var(--ink-3); }
+.brp-col { font-weight: 600; min-width: 180px; }
+.brp-sigs q, .brp-flags q { font-style: italic; color: var(--ink-2); margin-left: 6px; }
+.brp-samples { margin-top: 6px; }
+.brp-flags { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--fail); display: grid; gap: 3px; }
+.brp-flags li { color: var(--ink); }
+.brp-stage > .link-btn { margin-top: 8px; }
+.brp-record { margin-top: 10px; overflow-x: auto; }
+@media (max-width: 640px) {
+  .brp-col { min-width: 0; }
+  .sa-grid { grid-template-columns: 1fr; }
+}

@@ -184,7 +184,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       icon: "M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4" },
     can("investigation.approve") && { group: "quality", to: "/admin/quality-rules", label: "Quality rules", hint: "What must happen after a failure",
       icon: "M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6zM12 8v5M12 16h.01" },
-    can("workflow.manage") && { group: "setup", to: "/admin/workflows", label: "Workflows", hint: "Review stages per product",
+    can("workflow.manage") && { group: "setup", to: "/admin/workflows", label: "Workflows", hint: "Review levels per product",
       icon: "M5 6h4v4H5zM15 14h4v4h-4zM9 8h3a2 2 0 0 1 2 2v4a2 2 0 0 0 2 2" },
     can("audit.view") && { group: "quality", to: "/admin/analytics", label: "Analytics", hint: "Throughput, quality, workload",
       icon: "M4 20V10M10 20V4M16 20v-7M22 20H2" },
@@ -211,7 +211,6 @@ export default function Layout({ children }: { children: ReactNode }) {
             My tasks
             {tasks > 0 && <span className="nav-count">{tasks}</span>}
           </NavLink>
-          {can("sample.register") && <NavLink to="/frontdesk">Receive samples</NavLink>}
           {can("sample.assign") && <NavLink to="/assign">Assign work</NavLink>}
           {/* An administrator works from All samples; this is theirs only once something is assigned to them. */}
           {can("result.enter") && (!can("admin.override") || waiting > 0) && (
@@ -226,7 +225,14 @@ export default function Layout({ children }: { children: ReactNode }) {
               {waiting > 0 && <span className="nav-count">{waiting}</span>}
             </NavLink>
           )}
-          {can("sample.view.all") && <NavLink to="/samples" end>All samples</NavLink>}
+          {/* One entry for samples: the list, and receiving one from its page. Someone who receives
+              samples but cannot see them all lands on the receiving page, which lists what they can see. */}
+          {(can("sample.view.all") || can("sample.register")) && (
+            <NavLink to={can("sample.view.all") ? "/samples" : "/frontdesk"} end
+              className={({ isActive }) => (isActive || location.pathname === "/frontdesk" ? "active" : undefined)}>
+              Samples
+            </NavLink>
+          )}
           {(can("sample.view.all") || can("batch.view.all")) && <NavLink to="/batches">Batches</NavLink>}
           {LAB_REGISTER_VIEWS.some(can) && <NavLink to="/lab">Lab records</NavLink>}
           {can("report.view") && <NavLink to="/reports">Reports</NavLink>}
