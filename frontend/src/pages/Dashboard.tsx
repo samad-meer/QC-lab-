@@ -425,10 +425,12 @@ export default function Dashboard() {
                       : <div className="dash2-kpi">{inner}</div>;
                   })()}
                 </div>
-                <div className="dash2-chart">
-                  <div className="dash2-chart-title">Samples received and completed</div>
-                  <TimelineChart data={month.charts.flow} emptyText="Nothing was received or completed this month." />
-                </div>
+                {month.charts.flow && (
+                  <div className="dash2-chart">
+                    <div className="dash2-chart-title">Samples received and completed</div>
+                    <TimelineChart data={month.charts.flow} emptyText="Nothing was received or completed this month." />
+                  </div>
+                )}
               </div>
             </section>
           )}

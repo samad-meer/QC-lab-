@@ -39,6 +39,8 @@ Automated tests are supporting evidence. The OQ step is the validation evidence.
 | C8 | `batches/test_batch_records.py` | 47, 48, 49 |
 | C9 | `batches/test_stage_assignment.py` | 50 |
 | C10 | `batches/test_record_files.py` | 51, 52, 53, 54, 55 |
+| C11 | `batches/test_tables_formulas.py` (TableTemplateTests, TableFillingTests, RowSigningTests, TableLibraryTests) | 63, 64, 65, 68 |
+| C12 | `batches/test_tables_formulas.py` (FormulaTests, TableTemplateTests, TableFillingTests) | 66, 67 |
 | D1 | `accounts/tests.py` | 1 |
 | D2 | `accounts/test_sign_in.py` | 1, 2 |
 | D3 | `accounts/test_sign_in.py` | 3 |
@@ -58,5 +60,6 @@ Automated tests are supporting evidence. The OQ step is the validation evidence.
 | Q6 | `reports/test_team_reports.py` (open work, batch stages) | 58 |
 | Q7 | `qclab/tests.py` (last week and last month) | 59 |
 | Q8 | `reports/test_dashboard_charts.py`, `reports/tests.py` (DashboardTests) | 62 |
+| Q9 | `reports/test_dashboard_tabs.py`, `reports/test_dashboard_insights.py` | 69 |
 | U1 | None: checked in a browser at several widths | 60 |
 | U2 | `notifications/test_worker.py`, `notifications/tests.py`, `notifications/test_lab_alerts.py` | 61 |

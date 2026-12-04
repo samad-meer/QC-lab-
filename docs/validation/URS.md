@@ -55,6 +55,8 @@ confirm which apply to you. Priority: **M** mandatory, **D** desired.
 | C8 | A batch's recorded stage is written on its batch record: a value outside its limits is saved flagged with a reason, a change keeps the old value and needs a reason, the sign-off columns are signed in order by their roles with a password and each by a different person, and the first signature makes the values final | M | 21 CFR 211.188(b), 11.70 |
 | C9 | A supervisor can name who fills a stage and signs its first column; only that person can then write it, and reassigning keeps who had it and when | D | 21 CFR 211.188(b)(11) |
 | C10 | A batch record can hold a photograph or file as evidence, required or optional as the lab sets it. It is checked for what it really is, kept with who added it and its hash, changed only by a recorded correction that keeps the first, final once the stage is signed, covered by the integrity check, and shown only to people who can see the batch | M | 21 CFR 211.188, ALCOA+ |
+| C11 | A step of a batch record can be a table, set up for any product without programming: a row is written each time (an in-process check, a drum, a line-clearance round), in order, each value with who wrote it and when. Each row can be signed by its own sign-off columns, in order, by their roles, with a password and each by a different person; a row's values are final once its first is signed, and its last acknowledges the row's values out of limit. The stage is signed only when its rows needed are written and every row is signed. A table can be kept in the lab's library under Admin and given to any product's stages, each stage keeping its own copy | M | 21 CFR 211.188(b)(11), 211.186 |
+| C12 | A value can be calculated from others on the stage by a formula the lab sets (net = gross − tare, a total, an average of twenty weights, a yield or loss). The system works it out, never a person; keeps it with the values it came from; judges it against its limits, so one out of limit needs a reason and is acknowledged; and works it out again when a value it uses is corrected, keeping the earlier one. A formula that names a value the stage does not have, a value that is not a number, or values that use each other in a circle is refused | M | 21 CFR 211.103, 211.68(b), 211.188(b)(7) |
 
 ## Security and data integrity
 
@@ -84,6 +86,7 @@ confirm which apply to you. Priority: **M** mandatory, **D** desired.
 | Q6 | Whoever plans the work can see what each person holds, and for each task who gave it, when, and when it falls due, across samples, batch records, investigations and actions | D | Brief |
 | Q7 | A date filter offers the week and the month that have just ended, as well as the current ones | D | Brief |
 | Q8 | The dashboard shows the lab in figures and charts (what is late, how the period compares with the one before, what is coming due, how long work has waited, how long release takes, where failures come from, whether the equipment is in date, what stays inside its limit); each part opens exactly the records it counts, and a chart shows only what its reader may see | D | Brief |
+| Q9 | The dashboard's trends, workload and equipment views are shown only to the roles the administrator gives each of them; anyone else is not sent their figures | D | Brief |
 
 ## Usability and operation
 

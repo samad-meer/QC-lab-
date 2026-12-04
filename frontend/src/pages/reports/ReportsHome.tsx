@@ -142,20 +142,23 @@ export default function ReportsHome() {
             </div>
           </section>
 
-          <div className="report-charts wide">
-            <section className="card" aria-label="Samples received and completed">
-              <div className="card-head"><h2>Samples received and completed</h2><span className="hint">{data.label}</span></div>
-              <div className="card-body">
-                <TimelineChart data={data.charts.flow} emptyText="Nothing was received or completed in this period." />
-              </div>
-            </section>
-            <section className="card" aria-label="Pass and fail trend">
-              <div className="card-head"><h2>Pass and fail trend</h2><span className="hint">Test results, retests included</span></div>
-              <div className="card-body">
-                <TimelineChart data={data.charts.outcomes} emptyText="No results were entered in this period." />
-              </div>
-            </section>
-          </div>
+          {/* The trends come only to whom the administrator gives them (“See the Trends charts”). */}
+          {data.charts.flow && data.charts.outcomes && (
+            <div className="report-charts wide">
+              <section className="card" aria-label="Samples received and completed">
+                <div className="card-head"><h2>Samples received and completed</h2><span className="hint">{data.label}</span></div>
+                <div className="card-body">
+                  <TimelineChart data={data.charts.flow} emptyText="Nothing was received or completed in this period." />
+                </div>
+              </section>
+              <section className="card" aria-label="Pass and fail trend">
+                <div className="card-head"><h2>Pass and fail trend</h2><span className="hint">Test results, retests included</span></div>
+                <div className="card-body">
+                  <TimelineChart data={data.charts.outcomes} emptyText="No results were entered in this period." />
+                </div>
+              </section>
+            </div>
+          )}
           <div className="report-charts">
             <section className="card" aria-label="Samples by workflow status">
               <div className="card-head"><h2>Samples by workflow status</h2><span className="hint">Right now</span></div>

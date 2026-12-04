@@ -8,6 +8,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from accounts.models import Role, RolePermissionGrant, User
+from accounts.permissions_registry import DASHBOARD_TABS
 from certificates.tests import PW
 from labrecords.models import (
     CalibrationEvent, CalibrationKind, CalibrationOutcome, Instrument, InstrumentStatus, Material, MaterialKind,
@@ -21,6 +22,13 @@ from .tests import ReportTestBase
 
 
 class InsightBase(ReportTestBase):
+    def setUp(self):
+        super().setUp()
+        # Trends, workload and equipment are permissions of their own (test_dashboard_tabs): these tests read them.
+        for user in (self.approver, self.analyst):
+            for key in DASHBOARD_TABS:
+                self.grant(user, key)
+
     def insights(self, user=None, query="period=month"):
         self.login(user or self.approver)
         r = self.client.get(f"/api/reports/dashboard/?{query}")
@@ -318,7 +326,7 @@ class EquipmentTests(InsightBase):
     def person_with(self, *keys, name="kit"):
         """Someone who may open the dashboard and see every sample, and the registers they are given."""
         role = Role.objects.create(code=f"R_{name.upper()}", name=f"Role of {name}")
-        for key in ("report.view", "report.open.sample-register", "sample.view.all", *keys):
+        for key in ("report.view", "report.open.sample-register", "sample.view.all", "dashboard.equipment", *keys):
             RolePermissionGrant.objects.create(role=role, permission=key, reason="test")
         return User.objects.create_user(username=name, password=PW, role=role, first_name=name.title())
 

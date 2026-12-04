@@ -201,15 +201,10 @@ def build(request) -> dict:
         for s in Section.objects.filter(pk__in=by_section).order_by("name")
     ]
 
+    # The lab's trends, workload and equipment are shown, and sent, only to whom the administrator allows.
+    sees_trends = has_perm(user, "dashboard.trends")
+    sees_workload = has_perm(user, "dashboard.workload")
     charts = {
-        "flow": _timeline(
-            window, list(received.values_list("received_at", flat=True)), [b for _, b in times],
-            ("Received", "Completed"),
-        ),
-        "outcomes": _timeline(
-            window, [at for o, at in outcomes if o == Outcome.PASS], [at for o, at in outcomes if o == Outcome.FAIL],
-            ("Passed", "Failed"),
-        ),
         "status": [
             {"label": label, "value": positions[key], "to": _register(stage=key)}
             for key, (label, _) in POSITIONS.items()
@@ -235,6 +230,15 @@ def build(request) -> dict:
         "sample_types": _sample_types(received, period),
         "investigation_kinds": _investigation_kinds(user, window, period),
     }
+    if sees_trends:
+        charts["flow"] = _timeline(
+            window, list(received.values_list("received_at", flat=True)), [b for _, b in times],
+            ("Received", "Completed"),
+        )
+        charts["outcomes"] = _timeline(
+            window, [at for o, at in outcomes if o == Outcome.PASS], [at for o, at in outcomes if o == Outcome.FAIL],
+            ("Passed", "Failed"),
+        )
     if has_perm(user, "sample.view.all") or has_perm(user, "batch.view.all"):
         charts["batches"] = _batch_decisions(user, window)
     # What each analyst holds is worked out once, for the bars here and the scorecard's table.
@@ -255,13 +259,13 @@ def build(request) -> dict:
     unit, buckets = _span(window, [*received.values_list("received_at", flat=True), *[b for _, b in times],
                                    *[at for _, at in outcomes]])
     headline = insights.kpis(window, period, samples, scope_results, unit, buckets, late)
-    deeper = {
-        **headline,
-        "outlook": insights.due_outlook(samples),
-        "ageing": insights.ageing(samples),
-        "failures": insights.failures(scope_results, period, window),
-    }
-    kit = insights.equipment(user)
+    deeper = {**headline, "failures": insights.failures(scope_results, period, window)}
+    if sees_workload:
+        deeper["outlook"] = insights.due_outlook(samples)
+        deeper["ageing"] = insights.ageing(samples)
+    else:
+        del deeper["turnaround"]
+    kit = insights.equipment(user) if has_perm(user, "dashboard.equipment") else None
     if kit:
         deeper["equipment"] = kit
     deeper["scorecard"] = insights.scorecard(user, window, period, samples, scope_results, unit, buckets, kit, work_rows)

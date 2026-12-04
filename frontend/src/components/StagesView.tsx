@@ -104,8 +104,17 @@ export default function StagesView({ data, productId, focus, onChanged, onEdit, 
                       <div className="rec-step-head">
                         <span className="rec-step-num">{st.order}</span>
                         <b>{st.title}</b>
+                        {st.repeats && <span className="badge">Table</span>}
                       </div>
                       {st.instructions && <div className="rec-instructions">{st.instructions}</div>}
+                      {st.repeats && (
+                        <div className="cell-sub sb-indent sb-table-note">
+                          A row written each time; {st.min_rows} row{st.min_rows === 1 ? "" : "s"} needed
+                          {st.max_rows ? `, at most ${st.max_rows}` : ""}.
+                          {st.row_signoffs.length > 0 && ` Every row signed by ${st.row_signoffs
+                            .map((so) => `${so.title}${so.holder ? ` (${so.holder})` : ""}`).join(" → ")}.`}
+                        </div>
+                      )}
                       {st.checkpoints.length > 0 && (
                         <div className="sb-points sb-indent" role="table" aria-label={`${st.title} check points`}>
                           {st.checkpoints.map((cp) => (
@@ -114,8 +123,10 @@ export default function StagesView({ data, productId, focus, onChanged, onEdit, 
                                 {cp.label}{!cp.required && <span className="note"> (optional)</span>}
                               </span>
                               <span className="cell-sub" role="cell">
-                                {cp.kind_name || KIND_TEXT[cp.kind] || cp.kind_label}{cp.unit && cp.kind === "NUMBER" ? `, ${cp.unit}` : ""}
+                                {cp.kind_name || KIND_TEXT[cp.kind] || cp.kind_label}{cp.unit && (cp.kind === "NUMBER" || cp.kind === "CALCULATED") ? `, ${cp.unit}` : ""}
                                 {cp.kind === "CHOICE" && `: ${cp.choices.map((c) => c.label).join(" / ")}`}
+                                {cp.kind === "CALCULATED" && <> = <code>{cp.formula}</code></>}
+                                {cp.code && cp.kind !== "CALCULATED" && <> · <code>{cp.code}</code></>}
                               </span>
                               <span className="sb-point-limit" role="cell">{cp.limit_text || "—"}</span>
                             </div>

@@ -172,6 +172,24 @@ MODULES: list[tuple[str, str, list[tuple[str, str, str]]]] = [
         ],
     ),
     (
+        "dashboard",
+        "Dashboard",
+        [
+            ("dashboard.trends", "See the Trends charts",
+             "Show the charts of the lab over time: samples received and completed, and results passed and "
+             "failed, per day, week or month. On the dashboard (its Trends tab, the month's chart and the "
+             "scorecard's intake) and on the Reports overview. Without it they are neither shown nor sent."),
+            ("dashboard.workload", "See the Workload tab",
+             "Show the dashboard's Workload tab: what falls due over the next two weeks, how long open samples "
+             "have waited and how long release took. Each analyst's open work on it also needs “See workload "
+             "on the overview”."),
+            ("dashboard.equipment", "See the Equipment tab",
+             "Show the dashboard's Equipment tab and its rows on the scorecard and pie charts: instruments by "
+             "calibration date, standards and reagents by expiry, right now. Each also needs seeing its "
+             "register (See instruments, See standards and reagents)."),
+        ],
+    ),
+    (
         "administration",
         "Administration",
         [
@@ -296,6 +314,9 @@ LAB_REGISTER_VIEWS = tuple(INCLUDED_WITH)
 NEEDS: dict[str, str] = {report_permission(key): "report.view" for key, *_ in REPORTS}
 # Printing one's own activity needs the report it prints.
 NEEDS["report.print.own"] = report_permission("person-activity")
+# The dashboard's lab-wide views show only where its overview does: with the Sample Register.
+DASHBOARD_TABS = ("dashboard.trends", "dashboard.workload", "dashboard.equipment")
+NEEDS.update({key: report_permission("sample-register") for key in DASHBOARD_TABS})
 
 # How the Roles screen groups the long lists: the reports, by what they are about.
 GROUPS: dict[str, str] = {report_permission(key): group for key, _, _, group in REPORTS}
@@ -304,6 +325,8 @@ GROUPS: dict[str, str] = {report_permission(key): group for key, _, _, group in 
 MODULE_NOTES: dict[str, str] = {
     "labrecords": "A role that sees none of these registers has no Lab records in its menu.",
     "reports": "A role opens only the reports ticked here, and only with “Open reports”.",
+    "dashboard": "Lab at a glance shows with “Open reports” and the Sample Register. Its Scorecard, Pie charts "
+                 "and Quality tabs come with that; Trends, Workload and Equipment only with what is ticked here.",
 }
 
 

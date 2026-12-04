@@ -171,6 +171,12 @@ class QcStep(_Fixed):
     title = models.CharField(max_length=200)
     # What to do, as printed on the record: "a) Clean the Sigma Mixer thoroughly and dry it."
     instructions = models.TextField(blank=True)
+    # A table: its check points are the columns, and a new row is written each time, such as an
+    # in-process check every 30 minutes, a drum weighed, or a re-line clearance.
+    repeats = models.BooleanField(default=False)
+    # How many rows a table needs before the stage can be signed, and the most it may have.
+    min_rows = models.PositiveSmallIntegerField(default=1)
+    max_rows = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         ordering = ["stage", "order"]
@@ -191,6 +197,8 @@ class CheckpointKind(models.TextChoices):
     CHOICE = "CHOICE", "Choice from a list"
     # A photo or a PDF kept on the record: a balance printout, a label, a chromatogram.
     FILE = "FILE", "Photo or file"
+    # Worked out by the system from other values of the stage, by a formula: never typed.
+    CALCULATED = "CALCULATED", "Calculated"
 
 
 class QcCheckpoint(_Fixed):
@@ -215,6 +223,10 @@ class QcCheckpoint(_Fixed):
     # The lab's own name for the kind of value, such as Temperature or Equipment ID,
     # when it came from one of its kinds; empty for a built-in kind.
     kind_name = models.CharField(max_length=60, blank=True, default="")
+    # Its short name in formulas, such as gross or w1. Unique within the stage.
+    code = models.CharField(max_length=30, blank=True, default="")
+    # A calculated check point's formula, such as gross - tare or AVG(w1:w20) (see formulas.py).
+    formula = models.CharField(max_length=500, blank=True, default="")
 
     class Meta:
         ordering = ["step", "order"]
@@ -266,6 +278,37 @@ class CheckpointPreset(models.Model):
         return self.name
 
 
+class RecordTable(models.Model):
+    """
+    A table of rows the lab sets up once and adds to any product's stages: an in-process
+    sheet written every 30 minutes, a drum list, a line-clearance round. It keeps its
+    columns (check points, with their short names and formulas), the rows it needs and its
+    row sign-offs. A stage takes a copy when it is saved, so changing or retiring a table
+    later changes no stage already in use.
+    """
+
+    name = models.CharField(max_length=200, unique=True)
+    description = models.CharField(max_length=500, blank=True)
+    instructions = models.TextField(blank=True)
+    min_rows = models.PositiveSmallIntegerField(default=1)
+    max_rows = models.PositiveSmallIntegerField(null=True, blank=True)
+    # The columns as a stage's check points are written: label, kind, unit, limits, code, formula…
+    columns = models.JSONField(default=list)
+    # Title, who holds it, and the role that signs it, in the order they are signed.
+    row_signoffs = models.JSONField(default=list, blank=True)
+    # Retired tables are no longer offered; stages that used one keep their copy.
+    is_active = models.BooleanField(default=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
 class QcSignoff(_Fixed):
     """
     One sign-off column of a recorded stage, signed in order: Done by (Operator),
@@ -282,6 +325,24 @@ class QcSignoff(_Fixed):
         ordering = ["stage", "order"]
         verbose_name = "sign-off column"
         constraints = [models.UniqueConstraint(fields=["stage", "order"], name="uniq_qc_signoff_order")]
+
+
+class QcRowSignoff(_Fixed):
+    """
+    A signature every row of a table step takes, in order: Checked by (QA) on each in-process check;
+    Intimated by (Production) then Received by (QA) on each line clearance intimation.
+    """
+
+    step = models.ForeignKey(QcStep, on_delete=models.PROTECT, related_name="row_signoffs")
+    order = models.PositiveIntegerField()
+    title = models.CharField(max_length=60)
+    holder = models.CharField(max_length=60, blank=True)
+    role = models.ForeignKey("accounts.Role", on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        ordering = ["step", "order"]
+        verbose_name = "row sign-off"
+        constraints = [models.UniqueConstraint(fields=["step", "order"], name="uniq_qc_row_signoff_order")]
 
 
 class Batch(models.Model):
@@ -508,6 +569,8 @@ class BatchCheckpointEntry(_Fixed):
 
     batch = models.ForeignKey(Batch, on_delete=models.PROTECT, related_name="checkpoint_entries")
     checkpoint = models.ForeignKey(QcCheckpoint, on_delete=models.PROTECT, related_name="entries")
+    # The row of a table step this value is on (1, 2, …); empty on a step written once.
+    row = models.PositiveIntegerField(null=True, blank=True)
     number = models.DecimalField(max_digits=18, decimal_places=6, null=True, blank=True)
     text = models.CharField(max_length=1000, blank=True)
     date = models.DateField(null=True, blank=True)
@@ -558,6 +621,28 @@ class BatchStageSignature(_Fixed):
                                     name="uniq_batch_signoff"),
             models.UniqueConstraint(fields=["batch", "signoff", "step"], condition=models.Q(step__isnull=False),
                                     name="uniq_batch_signoff_step"),
+        ]
+
+
+class BatchRowSignature(_Fixed):
+    """
+    One row sign-off of one row of a table step, signed with a password, in order. Once a row's
+    first sign-off is signed, its values are final; its last acknowledges its values out of limit.
+    """
+
+    batch = models.ForeignKey(Batch, on_delete=models.PROTECT, related_name="row_signatures")
+    signoff = models.ForeignKey(QcRowSignoff, on_delete=models.PROTECT, related_name="signatures")
+    row = models.PositiveIntegerField()
+    signed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    signed_at = models.DateTimeField(auto_now_add=True)
+    comment = models.CharField(max_length=500, blank=True)
+    acknowledged = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["signed_at", "id"]
+        verbose_name = "row signature"
+        constraints = [
+            models.UniqueConstraint(fields=["batch", "signoff", "row"], name="uniq_batch_row_signoff"),
         ]
 
 

@@ -203,7 +203,7 @@ const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short" });
 const DATE = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
 
 /** What falls due over the next two weeks, with what is already late standing apart on the left. */
-export function DueOutlook({ outlook }: { outlook: DashboardInsights["outlook"] }) {
+export function DueOutlook({ outlook }: { outlook: NonNullable<DashboardInsights["outlook"]> }) {
   const columns: Column[] = [
     {
       key: "late", label: "Late", tip: "Already late",
@@ -236,7 +236,7 @@ export function DueOutlook({ outlook }: { outlook: DashboardInsights["outlook"] 
 }
 
 /** How long release took, in bands. */
-export function TurnaroundSpread({ data }: { data: DashboardInsights["turnaround"] }) {
+export function TurnaroundSpread({ data }: { data: NonNullable<DashboardInsights["turnaround"]> }) {
   const columns: Column[] = data.bands.map((b) => ({
     key: b.label, label: b.label, tip: `${b.label} days`,
     parts: [{ name: "Samples released", value: b.value, color: "var(--chart-1)" }],
@@ -271,7 +271,7 @@ export function TurnaroundSpread({ data }: { data: DashboardInsights["turnaround
 const AGE_STEPS = [28, 52, 76, 100];
 
 /** Samples in the lab, by where they are and how long they have been there. */
-export function Ageing({ data }: { data: DashboardInsights["ageing"] }) {
+export function Ageing({ data }: { data: NonNullable<DashboardInsights["ageing"]> }) {
   const totals = data.stages.map((s) => s.values.reduce((a, b) => a + b, 0));
   const most = Math.max(1, ...totals);
   if (totals.every((t) => t === 0)) return <div className="chart-empty">Nothing is waiting in the lab.</div>;

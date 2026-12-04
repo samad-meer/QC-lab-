@@ -8,6 +8,7 @@ import CertificateTemplates from "./pages/admin/CertificateTemplates";
 import NotificationRules from "./pages/admin/NotificationRules";
 import Products from "./pages/admin/Products";
 import CheckpointKinds from "./pages/admin/CheckpointKinds";
+import RecordTables from "./pages/admin/RecordTables";
 import BatchDetailPage from "./pages/BatchDetail";
 import Batches from "./pages/Batches";
 import ProductDetail from "./pages/ProductDetail";
@@ -116,6 +117,7 @@ export default function App() {
           {/* Test templates were removed: tests are written in each specification's draft. */}
           <Route path="/admin/test-templates" element={<Navigate to="/admin/products" replace />} />
           <Route path="/admin/checkpoint-kinds" element={<Guarded need="product.manage"><CheckpointKinds /></Guarded>} />
+          <Route path="/admin/record-tables" element={<Guarded need="product.manage"><RecordTables /></Guarded>} />
           <Route path="/admin/certificate-templates" element={<Guarded need="template.manage"><CertificateTemplates /></Guarded>} />
           <Route path="/admin/notification-rules" element={<Guarded need="notification.manage"><NotificationRules /></Guarded>} />
           <Route path="/admin/workflows" element={<Guarded need="workflow.manage"><Workflows /></Guarded>} />

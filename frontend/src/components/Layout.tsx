@@ -176,6 +176,8 @@ export default function Layout({ children }: { children: ReactNode }) {
       icon: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
     can("product.manage") && { group: "setup", to: "/admin/checkpoint-kinds", label: "Check point kinds", hint: "Values a batch record can ask for",
       icon: "M3 17 17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2" },
+    can("product.manage") && { group: "setup", to: "/admin/record-tables", label: "Batch record tables", hint: "Tables of rows any product can use",
+      icon: "M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" },
     can("template.manage") && { group: "setup", to: "/admin/certificate-templates", label: "Certificate templates", hint: "Title, footer, optional details",
       icon: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" },
     can("notification.manage") && { group: "setup", to: "/admin/notification-rules", label: "Notification rules", hint: "Which alerts go out, and to whom",

@@ -309,7 +309,9 @@ export default function QcStagesEditor({ productId, focus }: {
                       presets={data.checkpoint_presets} roles={data.roles}
                       onSteps={(steps) => edit(s.key, { steps })} onSignoffs={(signoffs) => edit(s.key, { signoffs })}
                       onSignEachStep={(sign_each_step) => edit(s.key, { sign_each_step })}
-                      onPresetAdded={(kind) => setData((d) => d && { ...d, checkpoint_presets: [...d.checkpoint_presets, kind] })} />
+                      onPresetAdded={(kind) => setData((d) => d && { ...d, checkpoint_presets: [...d.checkpoint_presets, kind] })}
+                      tables={data.record_tables ?? []}
+                      onTableSaved={(table) => setData((d) => d && { ...d, record_tables: [...(d.record_tables ?? []), table] })} />
                   )}
                 </div>
               )}
